@@ -142,11 +142,26 @@ def validate(ast, assume_ids=()):
             out.append(("E2007", "comprehension variable `%s` hides another name" % e["var"]))
 
     walk_expr(ast, comp)
+    # The `per` key of a condition or trigger binds the name K itself: the
+    # one exception to no-shadowing in section 6.2, so it is not E2007. In the
+    # body K is a value; K as a set is E2008.
     for key in ("end", "triggers"):
         for d in ast[key]:
-            if d["per"] is not None and d["per"] in globals_:
-                out.append(("E2007", "`per %s` of `%s` introduces the local `%s`, which is a %s name (sections 6.2, 7.10, 7.11)"
-                            % (d["per"], d["name"], d["per"], "predeclared" if d["per"] in PREDECLARED else "global")))
+            if d["per"] is None:
+                continue
+            if d["per"] not in globals_:
+                out.append(("E2005", "unknown type `%s` in `per`" % d["per"]))
+
+            def as_set(e, k=d["per"]):
+                if e["node"] == "comprehension" and e["over"].get("node") == "name" and e["over"]["name"] == k:
+                    out.append(("E2008", "`%s` is the key value here, not a set (section 6.2)" % k))
+
+            def loop(st, k=d["per"]):
+                if st["node"] == "for" and st["over"].get("node") == "name" and st["over"]["name"] == k:
+                    out.append(("E2008", "`%s` is the key value here, not a set (section 6.2)" % k))
+
+            walk_expr(d, as_set)
+            walk_statements(d.get("effect"), loop)
     # zones
     zones = {z["name"]: z for z in ast["zones"]}
     for z in ast["zones"]:

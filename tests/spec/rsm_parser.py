@@ -1,11 +1,18 @@
 # US-101 D-5 D-9: independent recursive-descent parser for the Rulesmith DSL
 # v0, written from docs/dsl-spec.md sections 3 - 5 and 13. It produces the
-# canonical AST of section 13 (without spans and without `//` comment trivia)
+# canonical AST of section 13 (without spans and without `//` comment trivia;
+# `@assume` above properties and sections lands in `property_trivia` and
+# `section_trivia` as in 13.1)
 # and the parser diagnostics E1xxx of section 15.1. Restrictions that the
 # EBNF does not express (E1016, E1017, E1022 - E1028, E1031, E1034) are
 # implemented here. Standard library only; run with `python3 -I`.
 
 from rsm_lexer import DslError, lex
+
+# Section 13.1: nodes that own a block of properties or sub-blocks.
+PROPERTY_TRIVIA_OWNERS = {
+    "token", "card", "grid", "zone", "step", "action", "trigger", "condition",
+}
 
 SECTIONS = [
     "game", "params", "players", "components", "board", "zones", "setup",
@@ -44,6 +51,7 @@ class Parser:
         self.i = 0
         self.in_goals = False
         self.lost_trivia = []
+        self.last_pt = None
 
     # -- token helpers ---------------------------------------------------
     @property
@@ -108,10 +116,12 @@ class Parser:
             raise err("E1002", "missing DSL version header", self.tok)
         version = self.advance().value
         root = {
-            "dsl": version, "comments": [], "game": None, "params": [],
+            "dsl": version, "header_comments": [], "header_trailing_comment": None,
+            "section_trivia": {}, "game": None, "params": [],
             "players": None, "components": [], "board": [], "zones": [],
             "setup": [], "turn": None, "actions": [], "triggers": [],
             "end": [], "scoring": None, "invariants": [], "goals": [],
+            "end_comments": [],
         }
         if not (self.at("NL") or self.at("EOF")):
             raise err("E1035", "more than one item on a line", self.tok)
@@ -134,6 +144,8 @@ class Parser:
             seen.append(name)
             if doc is not None and name != "game":
                 raise err("E1031", "doc comment not followed by a declaration", first)
+            if assume and name != "game":
+                root["section_trivia"][name] = trivia(assume, end=True)
             self.section(name, root, doc, assume)
             if not (self.at("NL") or self.at("EOF")):
                 raise err("E1035", "more than one item on a line", self.tok)
@@ -192,6 +204,7 @@ class Parser:
 
         self.open_brace()
         items = []
+        pt = {}
         if self.at_p("}"):
             # `{}`: the grammar has no empty one-line block.
             raise self.unexpected("an item or end of line")
@@ -210,15 +223,21 @@ class Parser:
                         raise err("E1031", "doc comment not followed by a declaration", first)
                     raise err("E1029", "`@assume` not directly above an item", first)
                 start = self.tok
+                self.last_pt = None
                 key, node = item(doc, assume)
                 if doc is not None and key not in decls:
                     raise err("E1031", "doc comment not followed by a declaration", first)
                 if isinstance(node, dict) and node.get("node") is not None:
                     node.setdefault("doc", doc)
                     node.setdefault("assume", assume)
-                elif kind is not None and key not in decls and (assume or doc):
-                    # Section 13.3 gives properties no trivia fields, so an
-                    # annotation above a property has no place in the AST.
+                    if node["node"] in PROPERTY_TRIVIA_OWNERS and self.last_pt is not None:
+                        node.setdefault("property_trivia", self.last_pt)
+                elif kind is not None and key not in decls and assume:
+                    # Section 13.1: trivia of a property or sub-block go to
+                    # the `property_trivia` map of the block's owner.
+                    pt[key] = trivia(assume, end=key in ("require", "cost", "effect", "final"))
+                elif assume:
+                    # Should not happen: every item has a place for trivia.
                     self.lost_trivia.append((key, start.line, assume))
                 items.append((key, node, start))
                 if not self.at("NL"):
@@ -229,6 +248,7 @@ class Parser:
             self.advance()
         if kind is not None:
             self.check_block(kind, items)
+        self.last_pt = pt if kind is not None else None
         return items
 
     def check_block(self, kind, items):
@@ -265,12 +285,13 @@ class Parser:
         if name == "game":
             gname = self.ident()
             props = self.block(self.game_item, "game")
-            root["game"] = {"name": gname, "title": props[0][1], "doc": doc, "assume": assume}
+            root["game"] = {"name": gname, "title": props[0][1], "doc": doc, "assume": assume,
+                            "property_trivia": self.last_pt}
         elif name == "params":
             root["params"] = self.decl_block(["param"], self.param_decl)
         elif name == "players":
             props = self.block(self.players_item, "players")
-            root["players"] = props[0][1]
+            root["players"] = dict(props[0][1], property_trivia=self.last_pt)
         elif name == "components":
             root["components"] = self.decl_block(["enum", "token", "card", "counter"], self.component_decl)
         elif name == "board":
@@ -284,6 +305,7 @@ class Parser:
             root["turn"] = {
                 "order": [n for k, n, _ in items if k == "order"][0],
                 "steps": [n for k, n, _ in items if k == "step"],
+                "property_trivia": self.last_pt,
             }
         elif name == "actions":
             root["actions"] = self.decl_block(["action"], self.action_decl)
@@ -294,7 +316,7 @@ class Parser:
         elif name == "scoring":
             items = self.block(self.scoring_item, "scoring")
             d = dict((k, n) for k, n, _ in items)
-            root["scoring"] = {"final": d.get("final"), "rank_by": d["rank_by"]}
+            root["scoring"] = {"final": d.get("final"), "rank_by": d["rank_by"], "property_trivia": self.last_pt}
         elif name == "invariants":
             root["invariants"] = self.decl_block(["invariant"], self.invariant_decl)
         elif name == "goals":
@@ -940,7 +962,16 @@ def parse_tokens(tokens):
     return Parser(tokens).parse_file()
 
 
-def strip_trivia(node, keys=("doc", "assume", "comments", "trailing_comment", "blank_line_before", "end_comments", "span")):
+def trivia(assume, end=False):
+    """A trivia object of section 13.1 (`//` comments are not tracked here)."""
+    t = {"assume": assume, "comments": [], "trailing_comment": None, "blank_line_before": False}
+    if end:
+        t["end_comments"] = []
+    return t
+
+
+def strip_trivia(node, keys=("doc", "assume", "comments", "trailing_comment", "blank_line_before", "end_comments",
+                             "property_trivia", "section_trivia", "span")):
     """Section 13.1 equality: drop spans; also drop trivia for comparing with
     abridged examples."""
     if isinstance(node, dict):

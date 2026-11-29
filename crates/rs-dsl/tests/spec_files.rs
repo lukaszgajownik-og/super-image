@@ -1,32 +1,41 @@
 //! US-101: the DSL v0 specification and its two full examples exist and agree
 //! on the basics that can be checked before the parser exists (US-102).
 //!
-//! Plain file-system checks, no dependencies, run on every platform.
+//! The files live outside the crate (`docs/`, `games/`), so they are read at
+//! run time, not with `include_str!`: the scratch workspaces of the US-002
+//! and US-005 tests copy only `crates/`, and `include_str!` would not compile
+//! there. Reading files needs `std::fs` and `std::path`, which the N-3 bans of
+//! the core `clippy.toml` forbid, so this host-side test allows them locally.
+#![allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "host-side integration test: reads docs/dsl-spec.md and games/*.rsm from the repository"
+)]
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
-const SPEC: &str = "docs/dsl-spec.md";
-const EXAMPLES: [&str; 2] = ["games/nim/nim.rsm", "games/war/war.rsm"];
+const EXAMPLE_PATHS: [&str; 2] = ["games/nim/nim.rsm", "games/war/war.rsm"];
 
-fn repo_root() -> PathBuf {
+fn read(relative: &str) -> String {
     // crates/rs-dsl -> repository root
-    Path::new(env!("CARGO_MANIFEST_DIR"))
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .ancestors()
         .nth(2)
         .expect("rs-dsl lives two levels below the repository root")
-        .to_path_buf()
+        .to_path_buf();
+    let path = root.join(relative);
+    fs::read_to_string(&path).unwrap_or_else(|e| panic!("cannot read {}: {e}", path.display()))
 }
 
-fn read(relative: &str) -> String {
-    let path = repo_root().join(relative);
-    fs::read_to_string(&path).unwrap_or_else(|e| panic!("cannot read {}: {e}", path.display()))
+fn examples() -> Vec<(&'static str, String)> {
+    EXAMPLE_PATHS.iter().map(|p| (*p, read(p))).collect()
 }
 
 // US-101 D-1 D-9: the specification exists before the parser.
 #[test]
 fn spec_exists_and_covers_the_required_topics() {
-    let spec = read(SPEC);
+    let spec = read("docs/dsl-spec.md");
     for heading in [
         "## 2. Syntax at a glance",
         "## 4. Grammar",
@@ -45,18 +54,21 @@ fn spec_exists_and_covers_the_required_topics() {
         "### 3.5 Annotations (T-4)",
         "## 18. Beyond v0",
     ] {
-        assert!(spec.contains(heading), "{SPEC} has no section `{heading}`");
+        assert!(
+            spec.contains(heading),
+            "docs/dsl-spec.md has no section `{heading}`"
+        );
     }
 }
 
 // US-101: the spec refers to both full examples.
 #[test]
 fn spec_links_both_examples() {
-    let spec = read(SPEC);
-    for example in EXAMPLES {
+    let spec = read("docs/dsl-spec.md");
+    for path in EXAMPLE_PATHS {
         assert!(
-            spec.contains(&format!("../{example}")),
-            "{SPEC} does not link to {example}"
+            spec.contains(&format!("../{path}")),
+            "docs/dsl-spec.md does not link to {path}"
         );
     }
 }
@@ -64,10 +76,9 @@ fn spec_links_both_examples() {
 // US-101 D-9: every example file starts with the version header `dsl 0`.
 #[test]
 fn examples_start_with_the_version_header() {
-    for example in EXAMPLES {
-        let text = read(example);
+    for (path, text) in examples() {
         let first = text.lines().next().unwrap_or_default();
-        assert_eq!(first, "dsl 0", "{example} must start with `dsl 0`");
+        assert_eq!(first, "dsl 0", "{path} must start with `dsl 0`");
     }
 }
 
@@ -76,27 +87,23 @@ fn examples_start_with_the_version_header() {
 // tabs, no trailing whitespace, a final newline, lines of at most 100 columns.
 #[test]
 fn examples_follow_the_canonical_layout() {
-    for example in EXAMPLES {
-        let text = read(example);
-        assert!(!text.contains('\r'), "{example} must use LF line ends");
-        assert!(text.ends_with('\n'), "{example} must end with a newline");
-        assert!(
-            !text.ends_with("\n\n"),
-            "{example} must end with one newline"
-        );
+    for (path, text) in examples() {
+        assert!(!text.contains('\r'), "{path} must use LF line ends");
+        assert!(text.ends_with('\n'), "{path} must end with a newline");
+        assert!(!text.ends_with("\n\n"), "{path} must end with one newline");
         for (index, line) in text.lines().enumerate() {
             let number = index + 1;
-            assert!(!line.contains('\t'), "{example}:{number} contains a tab");
+            assert!(!line.contains('\t'), "{path}:{number} contains a tab");
             assert_eq!(
                 line,
                 line.trim_end(),
-                "{example}:{number} has trailing whitespace"
+                "{path}:{number} has trailing whitespace"
             );
             let indent = line.len() - line.trim_start().len();
-            assert_eq!(indent % 2, 0, "{example}:{number} has odd indentation");
+            assert_eq!(indent % 2, 0, "{path}:{number} has odd indentation");
             assert!(
                 line.chars().count() <= 100,
-                "{example}:{number} is longer than 100 columns"
+                "{path}:{number} is longer than 100 columns"
             );
         }
     }
@@ -107,27 +114,26 @@ fn examples_follow_the_canonical_layout() {
 #[test]
 fn examples_use_well_formed_assumptions() {
     let mut total = 0;
-    for example in EXAMPLES {
-        let text = read(example);
+    for (path, text) in examples() {
         let mut ids = Vec::new();
         for line in text.lines().map(str::trim).filter(|l| l.starts_with('@')) {
             let rest = line
                 .strip_prefix("@assume A")
-                .unwrap_or_else(|| panic!("{example}: malformed annotation `{line}`"));
+                .unwrap_or_else(|| panic!("{path}: malformed annotation `{line}`"));
             let (number, quoted) = rest
                 .split_once(' ')
-                .unwrap_or_else(|| panic!("{example}: `{line}` has no text"));
+                .unwrap_or_else(|| panic!("{path}: `{line}` has no text"));
             assert!(
                 !number.is_empty()
                     && !number.starts_with('0')
                     && number.chars().all(|c| c.is_ascii_digit()),
-                "{example}: bad assumption id in `{line}`"
+                "{path}: bad assumption id in `{line}`"
             );
             assert!(
                 quoted.len() >= 2 && quoted.starts_with('"') && quoted.ends_with('"'),
-                "{example}: assumption text must be one quoted string in `{line}`"
+                "{path}: assumption text must be one quoted string in `{line}`"
             );
-            assert!(!ids.contains(&number), "{example}: duplicate id A{number}");
+            assert!(!ids.contains(&number), "{path}: duplicate id A{number}");
             ids.push(number);
         }
         total += ids.len();
