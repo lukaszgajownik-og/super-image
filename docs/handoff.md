@@ -26,13 +26,22 @@ Uwagi z review i odbioru UX US-004, do zrobienia zanim powstanie pierwsze prawdz
 
 - Rozważyć pole `applicability` (`certain`/`likely`) w `suggestion`, żeby pętla T-3 mogła sama stosować „did you mean” (odłożone z briefu US-104).
 
+## US-106 Silnik
+
+- Obserwator wykonania (hook na instrukcje, `require`, porównania w niezmiennikach) przyda się `replay -v` (US-108), fuzzerowi i raportowi; rozważyć w API silnika.
+
 ## US-107 Determinizm
+
+- Hash stanu: 64 bity, nie obejmuje zasad (brief US-108; dzięki temu powtórka pokazuje, od której tury zmiana zasad ma znaczenie).
 
 - Kryterium M1 wymaga hasha identycznego natywnie i w WASM: dodać do CI krok, który uruchamia testy rdzenia w WASM (np. `wasm32-wasip1` z runtime albo `wasm-bindgen-test`/`wasmtime`), a nie tylko buduje (uwaga z raportu M0). Uwaga na N-3: runtime WASM i harness testów żyją poza crate'ami rdzenia.
 
 - Zakazać `HashMap`/`HashSet`/`RandomState` w rdzeniu (clippy.toml) albo wymusić deterministyczny hasher: domyślny hasher bierze entropię z systemu.
 
 ## US-201 / US-202 Wsiąść do Pociągu
+
+- US-203: linie `expect` z wartościami liczników w powtórkach z rozbieżności (odłożone z briefu US-108).
+- US-202 nie czyta `tests/spec/ttr_contract/` (skrypty, którymi policzono wektory kontrolne), `crates/rs-engine`, `crates/rs-dsl`, `games/ticket-to-ride`.
 
 - Przed startem US-202 orkiestrator przygotowuje wspólny opis zasad (bez kodu i bez DSL): lista komponentów w kolejności id, kolejność setupu, nazwy, kolejność i dziedziny parametrów akcji (§16 specyfikacji). Bez tego implementacja referencyjna nie odtworzy tasowania ani kolejności legalnych akcji.
 - Plansze (`graph`, `grid`), wzorce komponentów, lokomotywy, „brak właściciela” do rozstrzygnięcia w US-201.
@@ -48,6 +57,8 @@ Uwagi z review i odbioru UX US-004, do zrobienia zanim powstanie pierwsze prawdz
   8. Ukryte liczniki (punkty z biletów) vs domyślnie publiczne liczniki: decyzja świadoma, bez domyślnej widoczności.
 
 ## US-301+ / US-401+ Fuzzer i symulator
+
+- `sim --save-replays` (US-401/US-402) zapisuje powtórki w formacie `.replay` z briefu US-108. Propozycja z briefu US-108: polecenie z wynikiem przy kodzie 1 wypisuje go na stdout z `failed:` — stosować w `fuzz`, `sim`, `goals`.
 
 - Hook paniki w rs-cli jest globalny i zawsze robi `Backtrace::force_capture()`: przy łapaniu paniki partii przez `catch_unwind` przechwytywać backtrace tylko z `--verbose`, paniki z innych wątków przekazywać do poprzedniego hooka.
 
