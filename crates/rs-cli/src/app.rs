@@ -17,9 +17,12 @@ use crate::diagnostic::{self, Diagnostic, Severity};
 use crate::envelope::Envelope;
 use crate::exit::ExitStatus;
 use crate::registry::{COMMANDS, CommandSpec};
+use crate::scan;
 
 /// Environment variable that makes a command panic on purpose, so tests can
-/// check the panic safety net (exit code 70 instead of 101). Not for users.
+/// check the panic safety net (exit code 70 instead of 101). Not for users:
+/// only debug builds (`cargo build`, `cargo test`) read it; a release build
+/// ignores it, so a shipped binary has no way to be crashed on purpose.
 pub const TEST_PANIC_VAR: &str = "RULESMITH_TEST_PANIC";
 
 /// What the process learns from its surroundings, read once in `main`.
@@ -31,7 +34,8 @@ pub struct Environment {
     pub stdout_is_terminal: bool,
     /// stderr is a terminal.
     pub stderr_is_terminal: bool,
-    /// [`TEST_PANIC_VAR`] is set to a non-empty value.
+    /// Panic inside the command, to test the safety net. Set from
+    /// [`TEST_PANIC_VAR`] in debug builds only.
     pub test_panic: bool,
 }
 
@@ -44,7 +48,8 @@ impl Environment {
             terminal: Terminal::from_vars(var("NO_COLOR").as_deref(), var("TERM").as_deref()),
             stdout_is_terminal: std::io::stdout().is_terminal(),
             stderr_is_terminal: std::io::stderr().is_terminal(),
-            test_panic: var(TEST_PANIC_VAR).is_some_and(|v| !v.is_empty()),
+            test_panic: cfg!(debug_assertions)
+                && var(TEST_PANIC_VAR).is_some_and(|v| !v.is_empty()),
         }
     }
 }
@@ -122,11 +127,11 @@ pub fn run(
     let raw = cli::prescan(args);
     let attempt = panic::catch_unwind(AssertUnwindSafe(|| {
         let (options, outcome) = execute(args, env);
-        emit(&options, &outcome, env, out, err);
-        outcome.status
+        let written = emit(&options, &outcome, env, out, err);
+        (options, outcome.status, written)
     }));
-    match attempt {
-        Ok(status) => status,
+    let (options, status, written) = match attempt {
+        Ok(done) => done,
         Err(payload) => {
             let command = cli::parse_command_name(args);
             let outcome = Outcome::error(
@@ -134,10 +139,32 @@ pub fn run(
                 ExitStatus::Internal,
                 panic_diagnostic(payload.as_ref(), raw.verbose),
             );
-            emit(&raw, &outcome, env, out, err);
-            outcome.status
+            let written = emit(&raw, &outcome, env, out, err);
+            (raw, outcome.status, written)
         }
+    };
+    match written {
+        // A closed pipe (`rulesmith ... | head`) is the reader's choice, not
+        // a failure.
+        Err(e) if e.kind() != std::io::ErrorKind::BrokenPipe => {
+            let color = options.color.enabled(env.stderr_is_terminal, &env.terminal);
+            let _ = err.write_all(output_error(&e).render(color).as_bytes());
+            let _ = err.flush();
+            status.combine(ExitStatus::Io)
+        }
+        _ => status,
     }
+}
+
+/// `E5001`: the result could not be written to stdout (full disk, closed
+/// file). Always on stderr as text, since stdout is the broken stream.
+fn output_error(error: &std::io::Error) -> Diagnostic {
+    Diagnostic::error(
+        codes::OUTPUT_NOT_WRITTEN,
+        "cannot write the output to stdout",
+    )
+    .with_note(error.to_string())
+    .with_help("check that the file or pipe behind stdout can be written to")
 }
 
 fn execute(args: &[OsString], env: &Environment) -> (GlobalOptions, Outcome) {
@@ -165,13 +192,18 @@ fn execute(args: &[OsString], env: &Environment) -> (GlobalOptions, Outcome) {
             outcome.stdout_despite_quiet = true;
             outcome
         }
-        Ok(Request::Help { command, text }) => {
+        Ok(Request::Help {
+            command,
+            at_command,
+            text,
+        }) => {
             let listed: Vec<&CommandSpec> = match command {
                 Some(spec) => vec![spec],
+                None if at_command => Vec::new(),
                 None => COMMANDS.iter().collect(),
             };
             let mut outcome = Outcome::new(Some(cli::HELP_COMMAND), ExitStatus::Ok)
-                .with_result(&HelpResult::new(&listed));
+                .with_result(&HelpResult::new(&listed, at_command));
             outcome.stdout = Some(text);
             outcome.stdout_despite_quiet = true;
             outcome
@@ -229,7 +261,9 @@ struct VersionResult {
 #[derive(Serialize)]
 struct HelpResult {
     commands: Vec<HelpCommand>,
-    global_options: [&'static str; 6],
+    /// Options that work where the help was asked for: `--version` only at
+    /// the level of `rulesmith`.
+    global_options: Vec<String>,
 }
 
 #[derive(Serialize)]
@@ -241,7 +275,7 @@ struct HelpCommand {
 }
 
 impl HelpResult {
-    fn new(commands: &[&CommandSpec]) -> HelpResult {
+    fn new(commands: &[&CommandSpec], at_command: bool) -> HelpResult {
         HelpResult {
             commands: commands
                 .iter()
@@ -252,20 +286,20 @@ impl HelpResult {
                     milestone: c.milestone,
                 })
                 .collect(),
-            global_options: cli::GLOBAL_OPTIONS,
+            global_options: scan::option_names(at_command),
         }
     }
 }
 
-/// Prints an outcome. Write errors (a closed pipe) are ignored: the exit
-/// code still tells the result.
+/// Prints an outcome. Returns the error of writing stdout, if any; errors
+/// writing stderr are ignored, as there is nowhere left to report them.
 fn emit(
     options: &GlobalOptions,
     outcome: &Outcome,
     env: &Environment,
     out: &mut dyn Write,
     err: &mut dyn Write,
-) {
+) -> std::io::Result<()> {
     if options.json {
         let envelope = Envelope::new(
             outcome.command.as_deref(),
@@ -273,16 +307,16 @@ fn emit(
             outcome.result.as_deref(),
             &outcome.diagnostics,
         );
-        let _ = out.write_all(envelope.to_line().as_bytes());
-        let _ = out.flush();
-        return;
+        out.write_all(envelope.to_line().as_bytes())?;
+        return out.flush();
     }
+    let mut written = Ok(());
     if let Some(text) = &outcome.stdout
         && (!options.quiet || outcome.stdout_despite_quiet)
     {
-        let _ = out.write_all(text.as_bytes());
+        written = out.write_all(text.as_bytes());
     }
-    let _ = out.flush();
+    written = written.and_then(|()| out.flush());
     if let Some(text) = &outcome.stderr_instead_of_diagnostics {
         let _ = err.write_all(text.as_bytes());
     } else {
@@ -298,6 +332,7 @@ fn emit(
         }
     }
     let _ = err.flush();
+    written
 }
 
 /// Where and with what backtrace the last panic happened, recorded by the
@@ -430,15 +465,68 @@ mod tests {
             ..GlobalOptions::default()
         };
         let (mut out, mut err) = (Vec::new(), Vec::new());
-        emit(
+        let written = emit(
             &options,
             &outcome,
             &Environment::default(),
             &mut out,
             &mut err,
         );
+        assert!(written.is_ok());
         let err = String::from_utf8_lossy(&err);
         assert!(err.contains("error[E0003]"));
         assert!(!err.contains("a warning"));
+    }
+}
+
+#[cfg(test)]
+mod io_tests {
+    use super::*;
+
+    /// A stdout that is always full.
+    struct Full;
+
+    impl Write for Full {
+        fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+            Err(std::io::Error::from_raw_os_error(28))
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    /// A stdout whose reader went away.
+    struct Closed;
+
+    impl Write for Closed {
+        fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+            Err(std::io::ErrorKind::BrokenPipe.into())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    // US-004 N-8: output that cannot be written is an io error (5, E5001).
+    #[test]
+    fn us004_full_stdout_is_io_error() {
+        for args in [&["--help"][..], &["--json", "--version"]] {
+            let args: Vec<OsString> = args.iter().map(OsString::from).collect();
+            let mut err = Vec::new();
+            let status = run(&args, &Environment::default(), &mut Full, &mut err);
+            assert_eq!(status, ExitStatus::Io);
+            let err = String::from_utf8_lossy(&err);
+            assert!(err.starts_with("error[E5001]: cannot write the output to stdout\n"));
+        }
+    }
+
+    // US-004: a closed pipe is not an error.
+    #[test]
+    fn us004_closed_pipe_keeps_status() {
+        let args = vec![OsString::from("--help")];
+        let mut err = Vec::new();
+        let status = run(&args, &Environment::default(), &mut Closed, &mut err);
+        assert_eq!(status, ExitStatus::Ok);
+        assert!(err.is_empty());
     }
 }

@@ -697,6 +697,10 @@ fn us004_help_is_not_colored() {
 
 // US-004 N-8: a panic ends with E9001 and exit code 70, not 101 (UX 8).
 #[test]
+#[cfg_attr(
+    not(debug_assertions),
+    ignore = "RULESMITH_TEST_PANIC works in debug builds only"
+)]
 fn us004_panic_is_e9001_exit_70() {
     let r = rulesmith_with(&["check", "games/nim"], &[("RULESMITH_TEST_PANIC", "1")]);
     assert_eq!(r.code, 70);
@@ -706,7 +710,7 @@ fn us004_panic_is_e9001_exit_70() {
         format!(
             "error[E9001]: internal error: test panic requested through RULESMITH_TEST_PANIC\n  \
              = note: this is a bug in rulesmith {VERSION}, not in your rules or command\n  \
-             = help: rerun with `--verbose` for a backtrace and report the command and output\n"
+             = help: rerun with `--verbose`, then report the command and its output\n"
         )
     );
     assert!(!r.stderr.contains("panicked at"));
@@ -714,6 +718,10 @@ fn us004_panic_is_e9001_exit_70() {
 
 // US-004 N-8: `--verbose` adds where it panicked and a backtrace.
 #[test]
+#[cfg_attr(
+    not(debug_assertions),
+    ignore = "RULESMITH_TEST_PANIC works in debug builds only"
+)]
 fn us004_panic_verbose_has_backtrace() {
     let r = rulesmith_with(&["check", "-v"], &[("RULESMITH_TEST_PANIC", "1")]);
     assert_eq!(r.code, 70);
@@ -732,6 +740,10 @@ fn us004_panic_verbose_has_backtrace() {
 
 // US-004 N-8: a panic in JSON mode is still one envelope.
 #[test]
+#[cfg_attr(
+    not(debug_assertions),
+    ignore = "RULESMITH_TEST_PANIC works in debug builds only"
+)]
 fn us004_panic_json() {
     let r = rulesmith_with(&["check", "--json"], &[("RULESMITH_TEST_PANIC", "1")]);
     assert_eq!(r.code, 70);
@@ -742,4 +754,120 @@ fn us004_panic_json() {
     assert_eq!(v["exit_code"], 70);
     assert_eq!(v["command"], "check");
     assert_eq!(v["diagnostics"][0]["code"], "E9001");
+}
+
+// ---------------------------------------------------------------------------
+// Fixes from the review round
+// ---------------------------------------------------------------------------
+
+// US-004: `global_options` lists what works where the help was asked for:
+// `--version` only at the level of `rulesmith`.
+#[test]
+fn us004_command_help_json_has_no_version() {
+    for args in [
+        &["fuzz", "--help", "--json"][..],
+        &["help", "fuzz", "--json"],
+    ] {
+        let r = rulesmith(args);
+        assert_eq!(r.code, 0, "{args:?}");
+        let v = json(&r.stdout);
+        assert_envelope(&v);
+        assert_eq!(
+            v["result"]["global_options"],
+            serde_json::json!(["--json", "--quiet", "--verbose", "--color", "--help"]),
+            "{args:?}"
+        );
+        assert_eq!(v["result"]["commands"][0]["name"], "fuzz");
+    }
+}
+
+// US-004: `--color` without a value does not swallow `--json`.
+#[test]
+fn us004_color_without_value_keeps_json() {
+    for args in [
+        &["--color", "--json", "fuzz"][..],
+        &["fuzz", "--color", "--json"],
+        &["--version", "--color", "--json"],
+    ] {
+        let r = rulesmith(args);
+        assert_eq!(r.stderr, "", "{args:?}");
+        let v = json(&r.stdout);
+        assert_envelope(&v);
+    }
+    let r = rulesmith(&["--color", "--json", "fuzz"]);
+    assert_eq!(r.code, 2);
+    assert_eq!(
+        r.stdout,
+        format!(
+            "{{\"schema\":1,\"tool\":\"rulesmith\",\"version\":\"{VERSION}\",\
+             \"command\":\"fuzz\",\"status\":\"usage\",\"exit_code\":2,\"result\":null,\
+             \"diagnostics\":[{{\"severity\":\"error\",\"code\":\"E0006\",\
+             \"message\":\"missing value for `--color`\",\"location\":null,\
+             \"label\":null,\"notes\":[],\"help\":\"use one of: auto, always, never\",\
+             \"suggestion\":null}}]}}\n"
+        )
+    );
+}
+
+// US-004 D-7: suggestions ignore letter case and name the closest command.
+#[test]
+fn us004_case_insensitive_suggestion() {
+    let r = rulesmith(&["FUZZ"]);
+    assert_eq!(r.code, 2);
+    assert_eq!(
+        r.stderr,
+        "error[E0001]: unknown command `FUZZ`\n  \
+         = help: did you mean `fuzz`? Run `rulesmith --help` to see all commands\n"
+    );
+    let r = rulesmith(&["--JSON", "fuzz"]);
+    assert_eq!(
+        r.stderr,
+        "error[E0002]: unknown option `--JSON`\n  = help: did you mean `--json`?\n"
+    );
+    let r = rulesmith(&["rep"]);
+    assert_eq!(
+        r.stderr,
+        "error[E0001]: unknown command `rep`\n  \
+         = help: run `rulesmith --help` to see all commands\n"
+    );
+}
+
+// US-004 D-7: E0008 in the brief's own wording, never clap's.
+#[test]
+fn us004_unexpected_argument_wording() {
+    let r = rulesmith(&["help", "fuzz", "extra"]);
+    assert_eq!(r.code, 2);
+    assert_eq!(
+        r.stderr,
+        "error[E0008]: unexpected argument `extra`\n  \
+         = help: run `rulesmith help --help` to see the usage\n"
+    );
+    let r = rulesmith(&["--json=1", "fuzz"]);
+    assert_eq!(r.code, 2);
+    assert_eq!(
+        r.stderr,
+        "error[E0004]: invalid value `1` for `--json`\n  \
+         = help: `--json` takes no value; drop `=1`\n"
+    );
+}
+
+// US-004: user text echoed in a message cannot inject terminal sequences.
+#[test]
+fn us004_control_characters_are_escaped() {
+    let r = rulesmith(&["\u{1b}[31mfuzz"]);
+    assert_eq!(r.code, 2);
+    assert!(!has_ansi(&r.stderr), "{:?}", r.stderr);
+    assert!(
+        r.stderr
+            .starts_with("error[E0001]: unknown command `\\u{1b}[31mfuzz`\n"),
+        "{:?}",
+        r.stderr
+    );
+    let r = rulesmith(&["--x\u{7}"]);
+    assert!(
+        r.stderr
+            .starts_with("error[E0002]: unknown option `--x\\u{7}`\n"),
+        "{:?}",
+        r.stderr
+    );
 }

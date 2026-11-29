@@ -145,19 +145,29 @@ impl Diagnostic {
             "this is a bug in rulesmith {}, not in your rules or command",
             crate::VERSION
         ))
-        .with_help("rerun with `--verbose` for a backtrace and report the command and output")
+        .with_help(INTERNAL_HELP)
     }
 
     /// The text form, ending with a newline.
+    ///
+    /// Control characters in the texts (which may echo the user's input,
+    /// e.g. an unknown command) are escaped, so the output cannot carry
+    /// terminal escape sequences. Only the line breaks of a multi-line note
+    /// are kept.
     pub fn render(&self, color: bool) -> String {
         let mut out = String::new();
         let head = format!("{}[{}]", self.severity.name(), self.code);
         out.push_str(&paint(&head, self.severity.style(), color));
         out.push_str(": ");
-        out.push_str(&self.message);
+        out.push_str(&escape_controls(&self.message));
         out.push('\n');
         if let Some(loc) = &self.location {
-            out.push_str(&format!("  --> {}:{}:{}\n", loc.file, loc.line, loc.column));
+            out.push_str(&format!(
+                "  --> {}:{}:{}\n",
+                escape_controls(&loc.file),
+                loc.line,
+                loc.column
+            ));
         }
         for note in &self.notes {
             push_tail_line(&mut out, "note", note, color);
@@ -183,9 +193,29 @@ fn push_tail_line(out: &mut String, kind: &str, text: &str, color: bool) {
                 out.push_str(&" ".repeat(prefix_width));
             }
         }
-        out.push_str(line);
+        out.push_str(&escape_controls(line));
     }
     out.push('\n');
+}
+
+/// `help` of `E9001`.
+const INTERNAL_HELP: &str = "rerun with `--verbose`, then report the command and its output";
+
+/// `text` with every control character written as a Rust escape (`\u{1b}`,
+/// `\n`, `\t`), for text output.
+pub fn escape_controls(text: &str) -> String {
+    if !text.chars().any(char::is_control) {
+        return text.to_owned();
+    }
+    text.chars()
+        .map(|c| {
+            if c.is_control() {
+                c.escape_default().to_string()
+            } else {
+                c.to_string()
+            }
+        })
+        .collect()
 }
 
 /// Several diagnostics as text: separated by an empty line and, when there is
@@ -329,10 +359,32 @@ mod tests {
             format!(
                 "error[E9001]: internal error: registry has no entry for command `check`\n  \
                  = note: this is a bug in rulesmith {}, not in your rules or command\n  \
-                 = help: rerun with `--verbose` for a backtrace and report the command and output\n",
+                 = help: rerun with `--verbose`, then report the command and its output\n",
                 crate::VERSION
             )
         );
+    }
+
+    // US-004: echoed user text cannot inject terminal escape sequences.
+    #[test]
+    fn us004_control_characters_are_escaped() {
+        let d = Diagnostic::error(codes::UNKNOWN_COMMAND, "unknown command `\u{1b}[31mx\n`")
+            .with_help("did you mean `\t`?");
+        let text = d.render(false);
+        assert!(!text.contains('\u{1b}'));
+        assert!(text.contains("unknown command `\\u{1b}[31mx\\n`\n"));
+        assert!(text.contains("did you mean `\\t`?"));
+        // JSON keeps the text as it is; the JSON encoder escapes it.
+        let json = serde_json::to_string(&d).unwrap_or_default();
+        assert!(json.contains("\\u001b[31mx\\n"));
+    }
+
+    // US-004: every line of E9001 fits in 80 columns.
+    #[test]
+    fn us004_internal_error_fits_80_columns() {
+        for line in Diagnostic::internal("x").render(false).lines() {
+            assert!(line.chars().count() <= 80, "{line}");
+        }
     }
 
     // US-004: multi-line notes stay aligned.

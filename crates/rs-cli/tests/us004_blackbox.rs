@@ -1228,6 +1228,10 @@ where
 
 // US-004 N-8 criterion 8: a panic ends with E9001 and code 70, not 101.
 #[test]
+#[cfg_attr(
+    not(debug_assertions),
+    ignore = "RULESMITH_TEST_PANIC works in debug builds only"
+)]
 fn us004_panic_becomes_internal_error() {
     let r = panicking(["fuzz"]);
     let who = r.label();
@@ -1252,20 +1256,24 @@ fn us004_panic_becomes_internal_error() {
         r.stderr
     );
     assert!(
-        lines.contains(
-            &"  = help: rerun with `--verbose` for a backtrace and report the command and output"
-        ),
+        lines.contains(&"  = help: rerun with `--verbose`, then report the command and its output"),
         "{who}: help line missing:\n{}",
         r.stderr
     );
     assert_no_library_format(&r);
     assert_no_story_numbers(&r);
-    // No width check here: the brief's own `= help` line for E9001 is 82
-    // columns, so the 80-column rule and the example disagree (reported).
+    // The E9001 lines follow the 80-column rule (brief fixed in US-004).
+    for line in &lines {
+        assert!(line.chars().count() <= 80, "{who}: too wide: {line:?}");
+    }
 }
 
 // US-004 N-8: a panic under --json still prints exactly one valid envelope.
 #[test]
+#[cfg_attr(
+    not(debug_assertions),
+    ignore = "RULESMITH_TEST_PANIC works in debug builds only"
+)]
 fn us004_panic_under_json_is_a_valid_envelope() {
     for args in [vec!["--json", "fuzz"], vec!["fuzz", "--json"]] {
         let r = panicking(&args);
@@ -1285,6 +1293,10 @@ fn us004_panic_under_json_is_a_valid_envelope() {
 
 // US-004: `--verbose` adds a backtrace to an internal error.
 #[test]
+#[cfg_attr(
+    not(debug_assertions),
+    ignore = "RULESMITH_TEST_PANIC works in debug builds only"
+)]
 fn us004_panic_with_verbose_adds_backtrace() {
     let quiet = panicking(["fuzz"]);
     let verbose = panicking(["--verbose", "fuzz"]);

@@ -2,11 +2,12 @@
 //! global flags, and the translation of clap errors into `E0001`-`E0008`.
 //!
 //! clap renders the help; its error format (`tip:`, `For more information,
-//! try '--help'`) is never shown. Every parse error becomes a
-//! [`Diagnostic`].
+//! try '--help'`) and its message texts are never shown. Every parse error
+//! becomes a [`Diagnostic`] in the format of the CLI brief.
 
 use std::ffi::{OsStr, OsString};
 
+use clap::builder::{PossibleValue, PossibleValuesParser, TypedValueParser};
 use clap::error::{ContextKind, ContextValue, ErrorKind};
 use clap::{Arg, ArgAction, ArgMatches, Command};
 
@@ -14,6 +15,10 @@ use crate::codes;
 use crate::color::ColorChoice;
 use crate::diagnostic::Diagnostic;
 use crate::registry::{self, COMMANDS, CommandSpec};
+use crate::scan::{self, command_index, normalize, position, stub_global_flags};
+use crate::suggest;
+
+pub use crate::scan::prescan;
 
 /// The name of the binary.
 pub const BIN: &str = "rulesmith";
@@ -24,25 +29,16 @@ pub const ABOUT: &str = "Design and test board game rules with bots.";
 /// Name of the built-in `help` command.
 pub const HELP_COMMAND: &str = "help";
 
-/// Global flags, in the order `--help --json` lists them.
-pub const GLOBAL_OPTIONS: [&str; 6] = [
-    "--json",
-    "--quiet",
-    "--verbose",
-    "--color",
-    "--help",
-    "--version",
-];
-
 /// Id of the catch-all argument of a command that is not implemented yet.
 const STUB_ARGS: &str = "args";
 /// Id of the argument of `rulesmith help [COMMAND]`.
 const HELP_TARGET: &str = "command";
 
-const ID_JSON: &str = "json";
-const ID_QUIET: &str = "quiet";
-const ID_VERBOSE: &str = "verbose";
-const ID_COLOR: &str = "color";
+// Ids of the global flags; each equals the flag's long name.
+pub(crate) const ID_JSON: &str = "json";
+pub(crate) const ID_QUIET: &str = "quiet";
+pub(crate) const ID_VERBOSE: &str = "verbose";
+pub(crate) const ID_COLOR: &str = "color";
 
 /// The global flags of one invocation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -60,10 +56,14 @@ pub struct GlobalOptions {
 /// What the command line asks for.
 #[derive(Debug)]
 pub enum Request {
-    /// Print help. `command` is `None` for the help of `rulesmith` itself.
+    /// Print help.
     Help {
-        /// The command whose help is shown.
+        /// The registered command whose help is shown, `None` for
+        /// `rulesmith` itself and for `help`.
         command: Option<&'static CommandSpec>,
+        /// Whether the help is the one of a command (`fuzz --help`, also
+        /// `help --help`) rather than of `rulesmith`.
+        at_command: bool,
         /// The rendered help text, ending with a newline.
         text: String,
     },
@@ -138,7 +138,7 @@ pub fn command() -> Command {
                 .long("color")
                 .global(true)
                 .value_name("WHEN")
-                .value_parser(ColorChoice::VALUES)
+                .value_parser(ColorParser)
                 .default_value("auto")
                 .hide_possible_values(true)
                 .help("Color output: auto, always, never"),
@@ -167,9 +167,53 @@ pub fn command() -> Command {
             .arg(
                 Arg::new(HELP_TARGET)
                     .value_name("COMMAND")
+                    .value_parser(clap::value_parser!(OsString))
                     .help("Command to show the help of"),
             ),
     )
+}
+
+/// `--color` values: like clap's possible-values parser, but a value that
+/// is not UTF-8 is an invalid value too, not a separate kind of error.
+#[derive(Debug, Clone, Copy)]
+struct ColorParser;
+
+impl TypedValueParser for ColorParser {
+    type Value = String;
+
+    fn parse_ref(
+        &self,
+        cmd: &Command,
+        arg: Option<&Arg>,
+        value: &OsStr,
+    ) -> Result<String, clap::Error> {
+        if value.to_str().is_some() {
+            return PossibleValuesParser::new(ColorChoice::VALUES).parse_ref(cmd, arg, value);
+        }
+        let mut err = clap::Error::new(ErrorKind::InvalidValue).with_cmd(cmd);
+        err.insert(
+            ContextKind::InvalidArg,
+            ContextValue::String(arg.map_or_else(|| "--color".to_owned(), ToString::to_string)),
+        );
+        err.insert(
+            ContextKind::InvalidValue,
+            ContextValue::String(value.to_string_lossy().into_owned()),
+        );
+        err.insert(
+            ContextKind::ValidValue,
+            ContextValue::Strings(
+                ColorChoice::VALUES
+                    .iter()
+                    .map(|v| (*v).to_owned())
+                    .collect(),
+            ),
+        );
+        Err(err)
+    }
+
+    fn possible_values(&self) -> Option<Box<dyn Iterator<Item = PossibleValue> + '_>> {
+        Some(Box::new(ColorChoice::VALUES.iter().map(PossibleValue::new)))
+    }
 }
 
 fn subcommand(spec: &CommandSpec) -> Command {
@@ -234,10 +278,14 @@ pub fn parse_command_name(args: &[OsString]) -> Option<&'static str> {
 
 /// The registered command at [`command_index`] of normalized arguments.
 fn named_command(args: &[OsString]) -> Option<&'static CommandSpec> {
+    command_token(args).and_then(registry::find)
+}
+
+/// The command name as typed, if it is UTF-8.
+fn command_token(args: &[OsString]) -> Option<&str> {
     command_index(args)
         .and_then(|i| args.get(i))
         .and_then(|a| a.to_str())
-        .and_then(registry::find)
 }
 
 fn try_parse(args: &[OsString]) -> Result<ArgMatches, clap::Error> {
@@ -272,8 +320,8 @@ fn request_from(
         );
     };
     if name == HELP_COMMAND {
-        let target = sub.get_one::<String>(HELP_TARGET).map(String::as_str);
-        return (options, help_request(target));
+        let target = sub.get_one::<OsString>(HELP_TARGET);
+        return (options, help_request(target.map(OsString::as_os_str)));
     }
     let Some(spec) = registry::find(name) else {
         let diagnostic =
@@ -306,23 +354,22 @@ fn request_from(
 }
 
 /// `rulesmith help [COMMAND]`.
-fn help_request(target: Option<&str>) -> Result<Request, Box<Diagnostic>> {
-    match target {
-        None => Ok(Request::Help {
+fn help_request(target: Option<&OsStr>) -> Result<Request, Box<Diagnostic>> {
+    let Some(target) = target else {
+        return Ok(Request::Help {
             command: None,
+            at_command: false,
             text: help_text(None),
-        }),
+        });
+    };
+    match target.to_str() {
         Some(name) if name == HELP_COMMAND || registry::find(name).is_some() => Ok(Request::Help {
             command: registry::find(name),
+            at_command: true,
             text: help_text(Some(name)),
         }),
         // Same error, with the same suggestion, as `rulesmith <name>`.
-        Some(name) => match try_parse(&[OsString::from(name)]) {
-            Err(err) if err.kind() == ErrorKind::InvalidSubcommand => {
-                Err(Box::new(usage_error(&err, &[], None)))
-            }
-            _ => Err(Box::new(unknown_command(name, None))),
-        },
+        _ => Err(Box::new(unknown_command(&target.to_string_lossy()))),
     }
 }
 
@@ -340,6 +387,7 @@ fn request_from_error(args: &[OsString], err: &clap::Error) -> Result<Request, B
     match err.kind() {
         ErrorKind::DisplayHelp => Ok(Request::Help {
             command: named_command(args),
+            at_command: command_index(args).is_some(),
             text: err.render().to_string(),
         }),
         ErrorKind::DisplayVersion => Ok(Request::Version),
@@ -348,129 +396,8 @@ fn request_from_error(args: &[OsString], err: &clap::Error) -> Result<Request, B
                 help: help_text(None),
             })
         }
-        _ => Err(Box::new(usage_error(err, args, named_command(args)))),
+        _ => Err(Box::new(usage_error(err, args))),
     }
-}
-
-/// Moves a command that follows `--` in front of it: `rulesmith -- fuzz x`
-/// means `rulesmith fuzz -- x`, because `--` only ends the flags.
-fn normalize(args: &[OsString]) -> Vec<OsString> {
-    let mut i = 0;
-    while let Some(arg) = args.get(i) {
-        if arg == "--" {
-            return match args.get(i + 1) {
-                Some(next) if !next.to_string_lossy().starts_with('-') => {
-                    let mut out: Vec<OsString> = args.iter().take(i).cloned().collect();
-                    out.push(next.clone());
-                    out.push(OsString::from("--"));
-                    out.extend(args.iter().skip(i + 2).cloned());
-                    out
-                }
-                _ => args.to_vec(),
-            };
-        }
-        if is_color_flag(arg) {
-            i += 1;
-        } else if !arg.to_string_lossy().starts_with('-') {
-            break;
-        }
-        i += 1;
-    }
-    args.to_vec()
-}
-
-/// Position of the command name: the first token before `--` that is not a
-/// flag nor the value of `--color`.
-fn command_index(args: &[OsString]) -> Option<usize> {
-    let mut i = 0;
-    while let Some(arg) = args.get(i) {
-        if arg == "--" {
-            return None;
-        }
-        if is_color_flag(arg) {
-            i += 1;
-        } else if !arg.to_string_lossy().starts_with('-') {
-            return Some(i);
-        }
-        i += 1;
-    }
-    None
-}
-
-fn is_color_flag(arg: &OsStr) -> bool {
-    arg == "--color"
-}
-
-/// Global flags read from the raw arguments, before and independently of
-/// clap. Used when parsing fails, so a usage error still honours `--json`
-/// and `--color`.
-pub fn prescan(args: &[OsString]) -> GlobalOptions {
-    let mut options = GlobalOptions::default();
-    let mut iter = args.iter();
-    while let Some(arg) = iter.next() {
-        let arg = arg.to_string_lossy();
-        match arg.as_ref() {
-            "--" => break,
-            "--json" => options.json = true,
-            "--quiet" | "-q" => options.quiet = true,
-            "--verbose" | "-v" => options.verbose = true,
-            "--color" => {
-                if let Some(choice) = iter
-                    .next()
-                    .and_then(|v| v.to_str())
-                    .and_then(ColorChoice::parse)
-                {
-                    options.color = choice;
-                }
-            }
-            other => {
-                if let Some(value) = other.strip_prefix("--color=") {
-                    if let Some(choice) = ColorChoice::parse(value) {
-                        options.color = choice;
-                    }
-                } else if is_global_short_cluster(other) {
-                    options.quiet |= other.contains('q');
-                    options.verbose |= other.contains('v');
-                }
-            }
-        }
-    }
-    options
-}
-
-/// `-q`, `-v`, `-h` and clusters of them such as `-qh`.
-fn is_global_short_cluster(arg: &str) -> bool {
-    arg.strip_prefix('-')
-        .is_some_and(|rest| !rest.is_empty() && rest.chars().all(|c| matches!(c, 'q' | 'v' | 'h')))
-}
-
-/// The global flags among the arguments of a planned command, which its
-/// catch-all argument would otherwise swallow.
-fn stub_global_flags(args: &[OsString]) -> Vec<OsString> {
-    let Some(start) = command_index(args) else {
-        return Vec::new();
-    };
-    let mut out = Vec::new();
-    let mut iter = args.iter().skip(start + 1);
-    while let Some(arg) = iter.next() {
-        let text = arg.to_string_lossy();
-        match text.as_ref() {
-            "--" => break,
-            "--json" | "--quiet" | "--verbose" | "--help" => out.push(arg.clone()),
-            "--color" => {
-                out.push(arg.clone());
-                if let Some(value) = iter.next() {
-                    out.push(value.clone());
-                }
-            }
-            other => {
-                if other.starts_with("--color=") || is_global_short_cluster(other) {
-                    out.push(arg.clone());
-                }
-            }
-        }
-    }
-    out
 }
 
 fn context_string(err: &clap::Error, kind: ContextKind) -> Option<String> {
@@ -498,19 +425,58 @@ fn flag_name(display: &str) -> String {
         .to_owned()
 }
 
-fn see_all(command: Option<&CommandSpec>) -> String {
-    match command {
-        Some(spec) => format!("run `{BIN} {} --help` to see all options", spec.name),
-        None => format!("run `{BIN} --help` to see all options"),
+/// The command (or `help`) whose usage a bad argument belongs to: the
+/// command named on the line, if the argument was typed after it. An
+/// argument typed before the command belongs to `rulesmith` itself.
+fn owner<'a>(args: &'a [OsString], bad: &str) -> Option<&'a str> {
+    let at = command_index(args)?;
+    let name = command_token(args)?;
+    let known = name == HELP_COMMAND || registry::find(name).is_some();
+    let typed_at = args.iter().position(|a| {
+        let a = a.to_string_lossy();
+        a == bad || a.starts_with(&format!("{bad}="))
+    });
+    (known && typed_at.is_some_and(|i| i > at)).then_some(name)
+}
+
+/// `rulesmith --help` or `rulesmith <owner> --help`.
+fn help_command(owner: Option<&str>) -> String {
+    match owner {
+        Some(name) => format!("{BIN} {name} --help"),
+        None => format!("{BIN} --help"),
     }
 }
 
-fn unknown_command(name: &str, suggestion: Option<&str>) -> Diagnostic {
-    let help = match suggestion {
+fn command_candidates() -> Vec<&'static str> {
+    COMMANDS
+        .iter()
+        .map(|c| c.name)
+        .chain(std::iter::once(HELP_COMMAND))
+        .collect()
+}
+
+/// `E0001` with the closest command as suggestion.
+fn unknown_command(name: &str) -> Diagnostic {
+    let help = match suggest::closest(name, &command_candidates()) {
         Some(s) => format!("did you mean `{s}`? Run `{BIN} --help` to see all commands"),
         None => format!("run `{BIN} --help` to see all commands"),
     };
     Diagnostic::error(codes::UNKNOWN_COMMAND, format!("unknown command `{name}`")).with_help(help)
+}
+
+/// `E0002` with the closest option of the place it was typed as suggestion.
+fn unknown_option(flag: &str, owner: Option<&str>) -> Diagnostic {
+    let names = scan::option_names(owner.is_some());
+    let longs: Vec<&str> = names.iter().map(|n| n.trim_start_matches('-')).collect();
+    let typed = flag.split('=').next().unwrap_or(flag);
+    let suggestion = typed
+        .strip_prefix("--")
+        .and_then(|t| suggest::closest(t, &longs));
+    let help = match suggestion {
+        Some(s) => format!("did you mean `--{s}`?"),
+        None => format!("run `{}` to see all options", help_command(owner)),
+    };
+    Diagnostic::error(codes::UNKNOWN_OPTION, format!("unknown option `{flag}`")).with_help(help)
 }
 
 fn value_help(valid: &[String], flag: &str) -> String {
@@ -521,29 +487,31 @@ fn value_help(valid: &[String], flag: &str) -> String {
     }
 }
 
+/// Whether `flag` (e.g. `--json`) is a known flag that takes no value.
+fn takes_no_value(flag: &str) -> bool {
+    let long = flag.trim_start_matches('-');
+    scan::flags()
+        .iter()
+        .any(|f| f.long == long && !f.takes_value)
+}
+
 /// Translates a clap error into a usage diagnostic (exit code 2).
-fn usage_error(err: &clap::Error, args: &[OsString], command: Option<&CommandSpec>) -> Diagnostic {
+fn usage_error(err: &clap::Error, args: &[OsString]) -> Diagnostic {
     let arg = context_string(err, ContextKind::InvalidArg).map(|a| flag_name(&a));
+    let flag = arg.clone().unwrap_or_default();
+    let owner = owner(args, &flag);
     match err.kind() {
         ErrorKind::InvalidSubcommand => {
             let name = context_string(err, ContextKind::InvalidSubcommand).unwrap_or_default();
-            let suggestion = context_string(err, ContextKind::SuggestedSubcommand);
-            unknown_command(&name, suggestion.as_deref())
+            unknown_command(&name)
         }
-        ErrorKind::UnknownArgument if arg.as_deref().is_some_and(|a| a.starts_with('-')) => {
-            let flag = arg.unwrap_or_default();
-            // An option typed before the command belongs to `rulesmith`.
-            let typed_at = args.iter().position(|a| a.as_os_str() == flag.as_str());
-            let owner = command.filter(|_| typed_at > command_index(args));
-            let help = match context_string(err, ContextKind::SuggestedArg) {
-                Some(s) => format!("did you mean `{}`?", flag_name(&s)),
-                None => see_all(owner),
-            };
-            Diagnostic::error(codes::UNKNOWN_OPTION, format!("unknown option `{flag}`"))
-                .with_help(help)
-        }
+        ErrorKind::UnknownArgument if flag.starts_with('-') => unknown_option(&flag, owner),
+        ErrorKind::UnknownArgument => Diagnostic::error(
+            codes::INVALID_ARGUMENTS,
+            format!("unexpected argument `{flag}`"),
+        )
+        .with_help(format!("run `{}` to see the usage", help_command(owner))),
         ErrorKind::InvalidValue | ErrorKind::NoEquals | ErrorKind::TooFewValues => {
-            let flag = arg.unwrap_or_default();
             let value = context_string(err, ContextKind::InvalidValue).unwrap_or_default();
             let valid = context_strings(err, ContextKind::ValidValue);
             if value.is_empty() {
@@ -557,24 +525,29 @@ fn usage_error(err: &clap::Error, args: &[OsString], command: Option<&CommandSpe
                 .with_help(value_help(&valid, &flag))
             }
         }
-        ErrorKind::ValueValidation => {
-            let flag = arg.unwrap_or_default();
+        ErrorKind::TooManyValues | ErrorKind::ValueValidation => {
             let value = context_string(err, ContextKind::InvalidValue).unwrap_or_default();
+            let help = if takes_no_value(&flag) {
+                format!("`{flag}` takes no value; drop `={value}`")
+            } else {
+                format!("run `{}` to see the usage", help_command(owner))
+            };
             Diagnostic::error(
                 codes::INVALID_VALUE,
                 format!("invalid value `{value}` for `{flag}`"),
             )
-            .with_help(see_all(command))
+            .with_help(help)
         }
         ErrorKind::ArgumentConflict => {
-            let first = arg.unwrap_or_default();
             let second = context_string(err, ContextKind::PriorArg)
                 .map(|a| flag_name(&a))
                 .unwrap_or_default();
-            conflict(args, first, second)
+            conflict(args, flag, second)
         }
-        _ => Diagnostic::error(codes::INVALID_ARGUMENTS, clap_message(err))
-            .with_help(see_all(command)),
+        // A safety net for parser errors no case above covers: never clap's
+        // own wording.
+        _ => Diagnostic::error(codes::INVALID_ARGUMENTS, "invalid arguments")
+            .with_help(format!("run `{}` to see the usage", help_command(owner))),
     }
 }
 
@@ -590,40 +563,6 @@ fn conflict(args: &[OsString], mut first: String, mut second: String) -> Diagnos
     .with_help("drop one of them")
 }
 
-/// Where `flag` (a long name such as `--quiet`) first appears among `args`,
-/// as its long form, its short form or inside a cluster of short flags:
-/// (argument index, character index). `None` when it does not appear.
-fn position(args: &[OsString], flag: &str) -> Option<(usize, usize)> {
-    let long = flag.strip_prefix("--")?;
-    let short = command()
-        .get_arguments()
-        .find(|a| a.get_long() == Some(long))
-        .and_then(Arg::get_short);
-    args.iter()
-        .take_while(|a| *a != "--")
-        .enumerate()
-        .find_map(|(i, a)| {
-            let a = a.to_string_lossy();
-            if a == flag || a.starts_with(&format!("{flag}=")) {
-                return Some((i, 0));
-            }
-            let cluster = a.strip_prefix('-').filter(|c| !c.starts_with('-'))?;
-            let short = short?;
-            cluster.chars().position(|c| c == short).map(|j| (i, j))
-        })
-}
-
-/// The first line of clap's own message, without its `error: ` prefix and
-/// with backticks instead of single quotes.
-fn clap_message(err: &clap::Error) -> String {
-    let rendered = err.render().to_string();
-    let first = rendered.lines().next().unwrap_or_default();
-    first
-        .strip_prefix("error: ")
-        .unwrap_or(first)
-        .replace('\'', "`")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -632,63 +571,66 @@ mod tests {
         args.iter().map(OsString::from).collect()
     }
 
+    fn error_of(args: &[&str]) -> Diagnostic {
+        let inv = parse(&os(args));
+        match inv.request {
+            Err(d) => *d,
+            Ok(r) => panic!("expected an error for {args:?}, got {r:?}"),
+        }
+    }
+
     // US-004: clap's own definition is consistent.
     #[test]
     fn us004_clap_definition_is_valid() {
         command().debug_assert();
     }
 
-    // US-004: `--` ends the flags, the command after it is still a command.
-    #[test]
-    fn us004_double_dash_before_command() {
-        assert_eq!(
-            normalize(&os(&["--", "fuzz", "x"])),
-            os(&["fuzz", "--", "x"])
-        );
-        assert_eq!(
-            normalize(&os(&["--color", "never", "--", "fuzz"])),
-            os(&["--color", "never", "fuzz", "--"])
-        );
-        assert_eq!(
-            normalize(&os(&["fuzz", "--", "x"])),
-            os(&["fuzz", "--", "x"])
-        );
-    }
-
-    // US-004: the raw scan finds global flags anywhere before `--`.
-    #[test]
-    fn us004_prescan() {
-        let o = prescan(&os(&["fuzz", "x", "--json", "--color", "always", "-qv"]));
-        assert!(o.json && o.quiet && o.verbose);
-        assert_eq!(o.color, ColorChoice::Always);
-        let o = prescan(&os(&["fuzz", "--", "--json", "--color=never"]));
-        assert!(!o.json);
-        assert_eq!(o.color, ColorChoice::Auto);
-        assert_eq!(prescan(&os(&["--color=never"])).color, ColorChoice::Never);
-    }
-
-    // US-004: planned commands keep global flags that follow other arguments.
-    #[test]
-    fn us004_stub_global_flags() {
-        assert_eq!(
-            stub_global_flags(&os(&[
-                "--json", "fuzz", "a", "--json", "--color", "x", "-x", "-q", "--", "-v"
-            ])),
-            os(&["--json", "--color", "x", "-q"])
-        );
-    }
-
     // US-004: `rulesmith help simulate` is the unknown-command error.
     #[test]
     fn us004_help_of_unknown_command() {
-        let inv = parse(&os(&["help", "simulate"]));
-        let Err(d) = inv.request else {
-            panic!("expected an error, got {:?}", inv.request);
-        };
+        let d = error_of(&["help", "simulate"]);
         assert_eq!(d.code, codes::UNKNOWN_COMMAND);
         assert_eq!(
             d.help.as_deref(),
             Some("did you mean `sim`? Run `rulesmith --help` to see all commands")
+        );
+    }
+
+    // US-004: E0008 never repeats clap's text.
+    #[test]
+    fn us004_unexpected_argument() {
+        let d = error_of(&["help", "fuzz", "extra"]);
+        assert_eq!(d.code, codes::INVALID_ARGUMENTS);
+        assert_eq!(d.message, "unexpected argument `extra`");
+        assert_eq!(
+            d.help.as_deref(),
+            Some("run `rulesmith help --help` to see the usage")
+        );
+    }
+
+    // US-004: a value for a flag without one.
+    #[test]
+    fn us004_value_for_flag_without_value() {
+        let d = error_of(&["--json=1", "fuzz"]);
+        assert_eq!(d.code, codes::INVALID_VALUE);
+        assert_eq!(d.message, "invalid value `1` for `--json`");
+        assert_eq!(
+            d.help.as_deref(),
+            Some("`--json` takes no value; drop `=1`")
+        );
+    }
+
+    // US-004: options are suggested case-insensitively, per place.
+    #[test]
+    fn us004_option_suggestions() {
+        let d = error_of(&["--JSON", "fuzz"]);
+        assert_eq!(d.help.as_deref(), Some("did you mean `--json`?"));
+        let d = error_of(&["--verison"]);
+        assert_eq!(d.help.as_deref(), Some("did you mean `--version`?"));
+        let d = error_of(&["help", "--verison"]);
+        assert_eq!(
+            d.help.as_deref(),
+            Some("run `rulesmith help --help` to see all options")
         );
     }
 }

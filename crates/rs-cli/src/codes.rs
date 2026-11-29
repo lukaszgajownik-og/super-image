@@ -138,6 +138,9 @@ pub const MISSING_COMMAND: Code = Code::error(7);
 /// `E0008`: any other invalid invocation the argument parser rejects.
 /// Exit code 2.
 pub const INVALID_ARGUMENTS: Code = Code::error(8);
+/// `E5001`: the output could not be written to stdout (full disk, closed
+/// file). Exit code 5. A closed pipe is not an error.
+pub const OUTPUT_NOT_WRITTEN: Code = Code::error(5001);
 /// `E9001`: internal error, a bug in Rulesmith. Exit code 70.
 pub const INTERNAL: Code = Code::error(9001);
 
@@ -166,10 +169,11 @@ mod tests {
         assert_eq!(Code::error(5001).range(), Some(CodeRange::Io));
         assert_eq!(Code::error(6001).range(), None);
         assert_eq!(INTERNAL.range(), Some(CodeRange::Internal));
+        assert_eq!(OUTPUT_NOT_WRITTEN.range(), Some(CodeRange::Io));
     }
 
     // US-004: the codes given out by US-004 stay in the CLI range, except the
-    // internal error.
+    // output and internal errors.
     #[test]
     fn us004_cli_codes_are_in_cli_range() {
         for code in [

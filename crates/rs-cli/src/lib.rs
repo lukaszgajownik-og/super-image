@@ -10,6 +10,8 @@
 //! - [`envelope`]: the `--json` envelope;
 //! - [`color`]: `--color`, `NO_COLOR` and the palette;
 //! - [`cli`]: argument parsing and usage errors;
+//! - [`scan`]: reading the raw arguments around clap;
+//! - [`suggest`]: "did you mean" suggestions;
 //! - [`app`]: dispatch, output and the panic safety net.
 
 pub mod app;
@@ -20,6 +22,8 @@ pub mod diagnostic;
 pub mod envelope;
 pub mod exit;
 pub mod registry;
+pub mod scan;
+pub mod suggest;
 
 /// Version of the tool, from `Cargo.toml`.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
