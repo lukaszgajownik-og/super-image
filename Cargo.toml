@@ -1,0 +1,27 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace.dependencies]
+rs-dsl = { path = "crates/rs-dsl" }
+rs-engine = { path = "crates/rs-engine" }
+
+# Lints shared by every crate (`[lints] workspace = true`).
+# The quality gate runs clippy with `-D warnings`, so `warn` here fails CI.
+# Core crates (rs-dsl, rs-engine, rs-bots) add stricter no-panic lints as
+# crate attributes in their lib.rs (N-8), because Cargo cannot extend an
+# inherited lint table per crate.
+[workspace.lints.rust]
+# Core crates raise this to `forbid` in lib.rs. Other crates may allow it
+# locally only with a written justification.
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+dbg_macro = "warn"
+todo = "warn"
+unimplemented = "warn"

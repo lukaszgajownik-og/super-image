@@ -1,0 +1,12 @@
+[package]
+name = "rs-bots"
+description = "Bots that play games on the Rulesmith engine: random, greedy and MCTS."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+rs-engine.workspace = true
+
+[lints]
+workspace = true
