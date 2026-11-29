@@ -1,0 +1,654 @@
+<title>Kolejność stories Rulesmith</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
+<style>
+/* Layout: nagłówek, potem graf (kroki od góry do dołu) z przyklejonym panelem szczegółów, potem lista kroków ze stories */
+:root {
+  --bg: #f5f6f8; --surface: #ffffff; --band: #eceff3; --ink: #18212c; --muted: #5b6674;
+  --line: #d8dde4; --edge: #b9c1cc; --up: #18212c; --down: #1f6fd1; --accent: #d4490f;
+  --ok: #1d7a3e; --wip: #b77400; --bad: #c0262d;
+  --c-M0: #5f6f82; --c-M1: #2563a8; --c-M2: #0e7c70; --c-M3a: #9a5d06; --c-M3b: #6a48ad;
+  --c-M4: #b0255a; --c-M5: #3c7a1e; --c-MVP: #18212c; --c-E2: #6f7b89; --c-E3: #6f7b89; --c-E4: #6f7b89;
+  --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #0f141a; --surface: #161d26; --band: #131a22; --ink: #e5eaf0; --muted: #9ba7b5;
+  --line: #2b3643; --edge: #3b4857; --up: #e5eaf0; --down: #6aa9f2; --accent: #ff8b4d;
+  --ok: #5cc77f; --wip: #f2b441; --bad: #ff6b70;
+  --c-M0: #9eacbd; --c-M1: #72aaec; --c-M2: #44c2b1; --c-M3a: #e3a73f; --c-M3b: #ab8ced;
+  --c-M4: #f0729f; --c-M5: #86c562; --c-MVP: #e5eaf0; --c-E2: #8e99a7; --c-E3: #8e99a7; --c-E4: #8e99a7;
+  color-scheme: dark;
+} }
+:root[data-theme="dark"] {
+  --bg: #0f141a; --surface: #161d26; --band: #131a22; --ink: #e5eaf0; --muted: #9ba7b5;
+  --line: #2b3643; --edge: #3b4857; --up: #e5eaf0; --down: #6aa9f2; --accent: #ff8b4d;
+  --ok: #5cc77f; --wip: #f2b441; --bad: #ff6b70;
+  --c-M0: #9eacbd; --c-M1: #72aaec; --c-M2: #44c2b1; --c-M3a: #e3a73f; --c-M3b: #ab8ced;
+  --c-M4: #f0729f; --c-M5: #86c562; --c-MVP: #e5eaf0; --c-E2: #8e99a7; --c-E3: #8e99a7; --c-E4: #8e99a7;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--ink); font-family: var(--sans); font-size: 15px; line-height: 1.5; }
+.wrap { max-width: 1320px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 28px 64px; }
+h1, h2, h3, h4 { text-wrap: balance; margin: 0; }
+h1 { font-size: clamp(1.6rem, 3vw, 2.2rem); font-weight: 700; letter-spacing: -0.01em; }
+h2 { font-size: 1.3rem; font-weight: 600; }
+.lede { color: var(--muted); max-width: 68ch; margin: 8px 0 0; }
+.mono { font-family: var(--mono); }
+.eyebrow { font-family: var(--mono); font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+header.top { display: grid; gap: 14px; margin-bottom: 26px; }
+.stats { display: flex; flex-wrap: wrap; gap: 8px 22px; font-size: 14px; color: var(--muted); }
+.stats b { color: var(--ink); font-variant-numeric: tabular-nums; font-weight: 600; }
+.phasenav { display: flex; flex-wrap: wrap; gap: 6px; }
+.phasenav a { font-family: var(--mono); font-size: 12.5px; text-decoration: none; color: var(--ink); border: 1px solid var(--line); background: var(--surface); padding: 3px 9px; border-radius: 999px; display: inline-flex; align-items: center; gap: 6px; }
+.phasenav a:hover { border-color: var(--muted); }
+.dot { width: 9px; height: 9px; border-radius: 50%; background: var(--c); display: inline-block; flex: none; }
+
+.graph-area { display: grid; gap: 18px; grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 1180px) { .graph-area { grid-template-columns: minmax(0, 1fr) 330px; align-items: start; } }
+.graph-box { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; overflow-x: auto; min-width: 0; }
+.graph-box svg { display: block; }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 18px; display: grid; gap: 14px; align-content: start; min-width: 0; }
+@media (min-width: 1180px) { .panel { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 16px); max-height: calc(100vh - 32px); overflow-y: auto; } }
+.panel h3 { font-size: 1.1rem; font-weight: 600; }
+.panel p { margin: 0; }
+.panel .meta { display: flex; flex-wrap: wrap; gap: 6px; }
+.legend { display: grid; gap: 6px; font-size: 13.5px; }
+.legend div { display: flex; align-items: center; gap: 8px; }
+.legend .ln { width: 22px; height: 0; border-top: 2px solid var(--c); flex: none; }
+.toggle { display: flex; align-items: center; gap: 8px; font-size: 14px; cursor: pointer; user-select: none; }
+.toggle input { accent-color: var(--accent); width: 16px; height: 16px; }
+.hint { font-size: 13.5px; color: var(--muted); }
+.lbl { font-size: 12px; font-family: var(--mono); letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); margin-bottom: 4px; }
+
+.chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.chip { font-family: var(--mono); font-size: 12px; border: 1px solid color-mix(in srgb, var(--c) 55%, var(--line)); background: color-mix(in srgb, var(--c) 10%, var(--surface)); color: var(--ink); padding: 1px 7px; border-radius: 5px; cursor: pointer; line-height: 1.6; }
+.chip:hover { border-color: var(--c); }
+.chip:focus-visible, .node:focus-visible, .phasenav a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.none { font-size: 13px; color: var(--muted); }
+.tag { font-family: var(--mono); font-size: 11.5px; padding: 1px 7px; border-radius: 5px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
+.tag.crit { border-color: var(--c); color: var(--c); font-weight: 600; }
+.tag.cp { border-color: var(--accent); color: var(--accent); }
+.btn { font: inherit; font-size: 13.5px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); border-radius: 6px; padding: 4px 10px; cursor: pointer; justify-self: start; }
+.btn:hover { border-color: var(--muted); }
+
+/* SVG */
+.band { fill: var(--band); }
+.ph-title { font-family: var(--mono); font-size: 12px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; fill: var(--c); }
+.lane-title { font-family: var(--mono); font-size: 11.5px; font-weight: 600; fill: var(--c); }
+.stepno { font-family: var(--mono); font-size: 11px; fill: var(--muted); text-anchor: middle; font-variant-numeric: tabular-nums; }
+.edge { fill: none; stroke: var(--edge); stroke-width: 1.1; }
+.edge.up { stroke: var(--up); stroke-width: 1.6; }
+.edge.down { stroke: var(--down); stroke-width: 1.6; }
+.edge.cp { stroke: var(--accent); stroke-width: 2.2; }
+.edge.dim { opacity: 0.12; }
+.node { cursor: pointer; }
+.node rect { fill: color-mix(in srgb, var(--c) 11%, var(--surface)); stroke: color-mix(in srgb, var(--c) 70%, var(--surface)); stroke-width: 1; }
+.node.milestone rect { stroke: var(--c); stroke-width: 2; }
+.node .nid { font-family: var(--mono); font-size: 10.5px; font-weight: 600; fill: var(--c); }
+.node .nt { font-family: var(--sans); font-size: 11.5px; fill: var(--ink); }
+.node .nsz { font-family: var(--mono); font-size: 9.5px; fill: var(--muted); text-anchor: end; }
+.node:hover rect { stroke: var(--c); stroke-width: 2; }
+.node.cp rect { stroke: var(--accent); stroke-width: 2.4; }
+.node.sel rect { stroke: var(--ink); stroke-width: 2.6; fill: color-mix(in srgb, var(--c) 26%, var(--surface)); }
+.node.dim { opacity: 0.22; }
+.node.st-done rect { fill: color-mix(in srgb, var(--ok) 22%, var(--surface)); stroke: var(--ok); stroke-width: 1.6; }
+.node.st-wip rect { stroke: var(--wip); stroke-width: 2.4; }
+.node.st-review rect { stroke: var(--wip); stroke-width: 2.4; stroke-dasharray: 5 3; }
+.node.st-blocked rect { stroke: var(--bad); stroke-width: 2.4; }
+.node .nst { font-family: var(--mono); font-size: 11px; font-weight: 600; text-anchor: end; }
+.node.st-done .nst { fill: var(--ok); } .node.st-wip .nst, .node.st-review .nst { fill: var(--wip); } .node.st-blocked .nst { fill: var(--bad); }
+
+/* Postęp */
+.progress { display: grid; gap: 14px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; }
+.progress h2 { font-size: 1.05rem; }
+.progress .updated { font-size: 13px; color: var(--muted); }
+.pbars { display: grid; gap: 8px 18px; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+.pbar { display: grid; gap: 4px; min-width: 0; }
+.pbar .top { display: flex; justify-content: space-between; gap: 8px; font-size: 13.5px; }
+.pbar .top b { font-weight: 600; }
+.pbar .top span { color: var(--muted); font-family: var(--mono); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.track { height: 8px; border-radius: 4px; background: var(--band); display: flex; overflow: hidden; }
+.track i { display: block; height: 100%; }
+.track .d { background: var(--ok); } .track .w { background: var(--wip); }
+.mtable { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+.mtable th { text-align: left; font-weight: 500; color: var(--muted); font-size: 12px; font-family: var(--mono); letter-spacing: .04em; text-transform: uppercase; padding: 4px 10px 6px 0; border-bottom: 1px solid var(--line); }
+.mtable td { padding: 7px 10px 7px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+.mtable a { color: var(--down); }
+.mwrap { overflow-x: auto; }
+.tag.st-done { border-color: var(--ok); color: var(--ok); font-weight: 600; }
+.tag.st-wip, .tag.st-review { border-color: var(--wip); color: var(--wip); font-weight: 600; }
+.tag.st-blocked { border-color: var(--bad); color: var(--bad); font-weight: 600; }
+.stnote { font-size: 12.5px; color: var(--muted); }
+.legend .sw { width: 20px; height: 12px; border-radius: 3px; border: 2px solid var(--c); flex: none; }
+
+/* Lista */
+.order { margin-top: 44px; display: grid; gap: 34px; }
+.order > header { display: grid; gap: 6px; }
+.phase { display: grid; gap: 16px; scroll-margin-top: 16px; }
+.phase-head { display: grid; gap: 6px; border-top: 2px solid var(--c); padding-top: 12px; }
+.phase-head h3 { font-size: 1.15rem; font-weight: 600; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.phase-head p { margin: 0; max-width: 80ch; color: var(--muted); font-size: 14.5px; }
+.phase-head p b { color: var(--ink); font-weight: 600; }
+.lanes-crit { display: grid; gap: 4px; font-size: 14px; color: var(--muted); }
+.lanes-crit b { color: var(--c); font-weight: 600; font-family: var(--mono); font-size: 12.5px; }
+.step { display: grid; grid-template-columns: 54px minmax(0, 1fr); gap: 12px; }
+.step-no { font-family: var(--mono); font-size: 12px; color: var(--muted); padding-top: 14px; font-variant-numeric: tabular-nums; }
+.step-no b { display: block; font-size: 20px; color: var(--ink); font-weight: 500; line-height: 1.1; }
+.cards { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
+@media (max-width: 520px) { .step { grid-template-columns: minmax(0, 1fr); gap: 4px; } .step-no { padding-top: 0; } .step-no b { display: inline; font-size: 15px; margin-left: 4px; } .cards { grid-template-columns: minmax(0, 1fr); } }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 9px; padding: 14px 15px; display: grid; gap: 8px; align-content: start; scroll-margin-top: 24px; transition: box-shadow .3s, border-color .3s; min-width: 0; }
+.card.is-sel { border-color: var(--c); box-shadow: 0 0 0 2px color-mix(in srgb, var(--c) 45%, transparent); }
+.card .row1 { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.card .cid { font-family: var(--mono); font-weight: 600; font-size: 13px; color: var(--c); }
+.card h4 { font-size: 15.5px; font-weight: 600; line-height: 1.3; }
+.card h4 button { all: unset; cursor: pointer; }
+.card h4 button:hover { text-decoration: underline; text-underline-offset: 3px; }
+.card p { margin: 0; font-size: 14px; color: var(--ink); }
+.card .deps { display: grid; gap: 6px; font-size: 12.5px; color: var(--muted); }
+.card .deps > div { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+.card .reqs { font-family: var(--mono); font-size: 11.5px; color: var(--muted); }
+@media (prefers-reduced-motion: reduce) { .card { transition: none; } }
+</style>
+
+<div class="wrap">
+  <header class="top">
+    <div class="eyebrow">Rulesmith · plan realizacji</div>
+    <h1>Kolejność user stories</h1>
+    <p class="lede">Stories ułożone w kroki według zależności, ze stanem realizacji. Stories w jednym kroku mogą iść równolegle. Po M2 praca rozdziela się na trzy strumienie: fuzzer, boty oraz metryki z raportem. Etapy 2–4 są ramowe i zostaną rozpisane przed startem.</p>
+    <div class="stats" id="stats"></div>
+    <section class="progress" id="progress" aria-label="Postęp"></section>
+    <nav class="phasenav" id="phasenav" aria-label="Fazy"></nav>
+  </header>
+
+  <section class="graph-area" aria-label="Graf zależności">
+    <div class="graph-box" id="graphbox"></div>
+    <aside class="panel" id="panel" aria-live="polite"></aside>
+  </section>
+
+  <section class="order" aria-label="Kolejność realizacji">
+    <header>
+      <h2>Kolejność realizacji</h2>
+      <p class="lede">Każdy krok zaczyna się, gdy skończą się stories, od których zależy. Kliknij identyfikator, żeby przejść do story i zobaczyć jej zależności w grafie.</p>
+    </header>
+    <div id="order" class="order" style="margin-top:0"></div>
+  </section>
+</div>
+
+<script>
+// [id, kamień, rozmiar, etykieta w grafie, tytuł, zależności, wymagania, kryterium kamienia, opis]
+const RAW = [
+["001","M0","S","Workspace","Workspace z granicami modułów",[],"N-4, N-7","",
+ "Zakłada workspace Rust z dziewięcioma crate'ami ze struktury repo w PRD oraz katalogi games/, reference/ i docs/. Crate'y rdzenia dostają zakaz unsafe od pierwszego commita. To fundament, na którym stoi każda kolejna story."],
+["002","M0","S","Granice modułów","Test granic modułów",["001"],"N-3, N-4","",
+ "Test w CI, który odrzuca zależność rdzenia (DSL, silnik, boty) od CLI, raportu, tłumacza i symulatora. Lista dozwolonych bibliotek zewnętrznych rdzenia jest jawna. Dzięki temu silnik da się później uruchomić w przeglądarce i w grze."],
+["003","M0","M","CI i WASM","CI na trzech systemach i WASM",["001"],"N-3, N-7, N-10","M0",
+ "Testy, clippy bez ostrzeżeń i rustfmt przy każdym commicie, na Linuksie, macOS i Windowsie. Osobny krok buduje rdzeń dla wasm32-unknown-unknown. Razem z US-004 tworzy kryterium M0."],
+["004","M0","S","Pusty CLI","Pusty CLI",["001"],"CLI, N-8","M0",
+ "Polecenie rulesmith z wersją i listą dziesięciu poleceń z PRD. Niezaimplementowane polecenia kończą się czytelnym komunikatem i niezerowym kodem wyjścia. Daje kształt narzędzia, który kolejne stories wypełniają."],
+["005","M0","S","CLAUDE.md","CLAUDE.md i zasady pracy agentów",["001","003"],"Przekazanie do Claude Code","",
+ "Plik z poleceniami build i test, konwencją identyfikatorów w commitach i zakazem zmian w reference/ bez zgody człowieka, do tego szablon PR. Od tej story każda sesja agenta pracuje według tych samych reguł."],
+
+["101","M1","M","Spec DSL v0","Specyfikacja DSL v0",["001"],"D-1 – D-4, D-8 – D-11","",
+ "Dokument docs/dsl-spec.md: model gry, składnia klamrowa, wersja języka, losowość z ziarnem i sekcje params, invariants i goals. Powstaje przed parserem i jest jedynym kontraktem między sesjami agentów. Może ruszyć równolegle z resztą M0."],
+["102","M1","M","Parser i AST","Parser i AST w JSON",["101","003"],"D-5, D-9","",
+ "Parser składni tekstowej do AST w JSON zgodnego ze schematem w repo. Nieznana wersja języka kończy się jasnym komunikatem. Bibliotekę parsera wybiera się według jakości komunikatów błędów."],
+["103","M1","S","Formatter","Formatter",["102"],"D-5","",
+ "Formatter ze stabilnym wynikiem, sprawdzany testem własnościowym: formatowanie jest idempotentne i nie zmienia AST. Dzięki temu zmiany zasad dają czyste diffy, z czego korzysta też tłumacz w M5."],
+["104","M1","M","Walidacja","Walidacja statyczna i komunikaty błędów",["102"],"D-6, D-7, N-8","",
+ "Wykrywa błędy typów, odwołania do nieistniejących elementów, akcje nieosiągalne, brak warunku końca i strefy bez źródła. Każdy błąd ma kod, linię, kolumnę i propozycję poprawki, w tekście i w JSON. Uruchamia go rulesmith check."],
+["105","M1","S","Parametry","Parametry nazwane",["104","106"],"D-8","",
+ "Parametry z sekcji params mają typ i wartość domyślną, a flaga --param pozwala je nadpisać. Zła nazwa lub wartość daje błąd walidacji. To podstawa porównywania wariantów w M4."],
+["106","M1","M","API silnika","API maszyny stanów",["102","002"],"E-1, E-7","",
+ "Silnik z funkcjami legal_actions, apply, observation, is_terminal i outcome. Nie zawiera kodu żadnej gry, całą logikę bierze z AST. Z tego API korzystają boty, fuzzer, symulator i implementacja referencyjna."],
+["107","M1","M","Determinizm","Determinizm i losowość z ziarnem",["106","003"],"D-2, E-2, N-1","",
+ "Generator z jawnym ziarnem i osobnymi strumieniami dla zasad i botów. Hash stanu jest identyczny natywnie i w WASM, co sprawdza CI. Bez tego nie działa żadna powtórka."],
+["108","M1","M","Powtórki","Serializacja stanu i powtórki",["107","004"],"E-3, E-4, N-6","",
+ "Stan zapisuje się do JSON i formatu binarnego, a dziennik akcji z ziarnem odtwarza partię krok po kroku z kontrolą hasha. rulesmith replay wypisuje przebieg partii. Na powtórkach opierają się test różnicowy, fuzzer i raport."],
+["109","M1","S","Obserwacje","Obserwacje z widocznością",["106"],"E-5","",
+ "observation pokazuje graczowi tylko strefy publiczne i jego własne. Test sprawdza, że partie różniące się tylko ukrytą informacją dają tę samą obserwację. To warunek uczciwych botów w M3."],
+["110","M1","S","Kopiowanie stanu","Tanie kopiowanie stanu",["106"],"E-6","",
+ "Benchmark kopiowania stanu zapisany w repo jako punkt odniesienia. MCTS kopiuje stan tysiące razy na ruch, więc koszt kopii decyduje o sile bota i czasie przebiegu."],
+["111","M1","S","Błędy bez paniki","Błędy zasad bez paniki",["104","106"],"E-8, N-8","",
+ "Błąd zasad kończy partię kontrolowanym błędem z kodem, stanem, akcją i miejscem w DSL. Fuzzing wejścia parsera i powtórek pilnuje, żeby żaden plik nie wywołał paniki."],
+["112","M1","M","Nim i Wojna","Nim i Wojna w DSL",["104","107","108","109","111"],"D-11, N-1","M1",
+ "Dwie gry kalibracyjne o znanych wynikach zapisane w DSL. Każda rozgrywa 10 000 losowych partii bez błędu, a powtórki dają ten sam hash natywnie i w WASM. To kryterium M1."],
+
+["207","M2","M","Rozszerzenie DSL","Rozszerzenie specyfikacji DSL dla Wsiąść do Pociągu",["101"],"D-1, D-11, D-3, N-1","",
+ "Nowa story po przygotowaniu wspólnego opisu zasad, który wykazał 6 braków DSL v0: kroki tury zależne od akcji, wzorce komponentów, i-ty komponent strefy, karty z danymi, `connected` i `longest_trail`. Specyfikacja dostaje te konstrukcje z gramatyką, semantyką i kodami błędów. Idzie równolegle z M1."],
+["208","M2","L","Impl. rozszerzeń","Implementacja rozszerzeń DSL",["207","104","106"],"D-1, D-5, D-6, E-1, E-7, N-1","",
+ "Parser, schemat AST, formatter, walidator i silnik obsługują konstrukcje z US-207. Nim i Wojna dają te same wyniki i hashe co przed rozszerzeniem."],
+["201","M2","L","TtR w DSL","Wsiąść do Pociągu w DSL",["112","105","208"],"D-1, D-11","",
+ "Pełne zasady według wspólnego opisu `docs/games/ticket-to-ride.md`: mapa-graf z trasami podwójnymi, karty wagonów z lokomotywami, bilety jako ukryte cele, dobieranie jawne i zakryte, najdłuższa trasa i punktacja."],
+["202","M2","L","Impl. referencyjna","Implementacja referencyjna",["106"],"Przekazanie do Claude Code","",
+ "Niezależna implementacja Wsiąść do Pociągu w Ruście, pisana w osobnej sesji bez wglądu w silnik i plik DSL. Ma to samo API co silnik, więc oba steruje się tą samą listą akcji. Potrzebuje tylko API z US-106, więc może ruszyć jeszcze w trakcie M1."],
+["203","M2","M","Test różnicowy","Test różnicowy",["201","202","108"],"E-2, E-4","M2",
+ "Silnik i implementacja referencyjna na tych samych ziarnach dają identyczne punkty, trasy i długość partii, na milionie partii. Pierwsza rozbieżność zapisuje się jako minimalna powtórka. To kryterium M2 i główna wyrocznia dla DSL i tłumacza."],
+["204","M2","S","Powtórki wzorcowe","Powtórki wzorcowe",["201","108"],"N-1","",
+ "Kilkanaście powtórek z oczekiwanym hashem i wynikiem, sprawdzanych natywnie i w WASM. Każda zmiana silnika, która zmienia przebieg partii, wychodzi w CI."],
+["205","M2","S","Wydajność","Pomiar wydajności",["201","110"],"N-2","M2",
+ "Benchmark losowych partii Wsiąść do Pociągu na rdzeń, z wynikiem zapisanym w repo. Cel startowy to 1 000 partii na sekundę na rdzeń. Wynik poniżej celu otwiera zadanie optymalizacji, ale nie blokuje M2."],
+["206","M2","S","Prywatność korpusu","Prywatność korpusu",["201"],"Korpus, decyzja 6","",
+ "Katalogi cudzych gier dostają oznaczenie, że to prywatne dane testowe. Nazwy, teksty kart i dane nie mogą trafić do publicznej wersji open-core."],
+
+["301","M3a","M","Niezmienniki","Wbudowane niezmienniki",["203"],"F-1","",
+ "Po każdej akcji fuzzer sprawdza: brak błędów, brak zakleszczenia, koniec w limicie tur, nieujemne zasoby, stałą liczbę komponentów i zgodność powtórki. rulesmith fuzz działa z limitem partii lub czasu. Od tej story ruszają pozostałe funkcje fuzzera."],
+["302","M3a","S","Niezm. projektanta","Niezmienniki projektanta",["301"],"D-10, F-3","",
+ "Własne reguły z sekcji invariants są sprawdzane po każdej akcji. Naruszenie wskazuje niezmiennik i powtórkę. Pozwala pilnować reguł specyficznych dla danej gry."],
+["303","M3a","M","Strategie fuzzera","Strategie generowania",["301"],"F-5","",
+ "Oprócz gry losowej fuzzer preferuje rzadkie akcje i potrafi przeciągać partię, unikając końca gry. Tak znajduje błędy, na które zwykłe losowe partie trafiają rzadko."],
+["304","M3a","M","Minimalizacja","Minimalizacja awarii",["301"],"F-4","",
+ "Każda awaria jest skracana do najkrótszej sekwencji akcji i zapisywana jako plik powtórki, który odtwarza rulesmith replay. Kryterium M3 wymaga najwyżej 20 akcji."],
+["305","M3a","S","Pokrycie","Raport pokrycia",["301"],"F-2","",
+ "Lista akcji nigdy legalnych, kart nigdy niezagranych i pól nigdy niezajętych, w tekście i JSON. Pierwsze źródło informacji o martwych elementach, później wchodzi do raportu."],
+["306","M3a","M","Scenariusze","Scenariusze kontrolne jako testy",["203"],"F-6, T-6","",
+ "Format krótkich sytuacji „stan, akcja, oczekiwany wynik” opisany w specyfikacji DSL. check i fuzz uruchamiają je przed fuzzingiem jako testy regresji. W MVP pisane ręcznie, w M5 generuje je tłumacz."],
+["307","M3a","M","Zepsute warianty","Zestaw zepsutych wariantów",["302","303","304"],"F-1, F-4","M3a",
+ "Pięć celowo zepsutych wariantów zasad: zakleszczenie, partia bez końca, ujemny zasób, utrata komponentu i martwa akcja. Fuzzer musi znaleźć wszystkie i skrócić każdy do najwyżej 20 akcji. To kryterium M3 dla fuzzera."],
+
+["311","M3b","S","Interfejs bota","Interfejs bota",["203"],"B-5, B-6, B-7","",
+ "Wspólny interfejs: bot dostaje tylko obserwację i listę legalnych akcji, a z tym samym ziarnem decyduje tak samo. Tryb wszechwiedzący trzeba włączyć jawnie. Ten sam interfejs posłuży w etapie 4 przeciwnikom AI."],
+["312","M3b","S","Bot losowy","Bot losowy",["311"],"B-1","",
+ "Jednostajny wybór spośród legalnych akcji, dolny szczebel drabinki. Wystarcza, żeby od razu ruszył symulator w M4, zanim powstaną mocniejsze boty."],
+["313","M3b","S","Bot zachłanny","Bot zachłanny",["311"],"B-2","",
+ "Wybiera najlepszy ruch na jeden krok, z oceną z punktacji w DSL albo z profilu strategii. Środkowy szczebel drabinki."],
+["314","M3b","L","MCTS","Bot MCTS dla informacji niepełnej",["311"],"B-3, B-5","",
+ "W każdej iteracji losuje ukryty stan zgodny z obserwacją gracza. Budżet w iteracjach lub w czasie, a tryb wszechwiedzący służy jako górna granica. Najtrudniejsza story strumienia botów."],
+["315","M3b","M","Profile strategii","Profile strategii",["313","314"],"B-4","",
+ "Nazwane zestawy wag oceny, np. „długie trasy” i „dużo biletów”, w pliku projektu. Używa ich bot zachłanny i MCTS. Na nich opiera się macierz strategii dominujących w M4."],
+["316","M3b","S","Nim: MCTS ≥ 95%","Nim: MCTS znajduje strategię wygrywającą",["314"],"B-3","M3b",
+ "Z pozycji wygrywających w Nim MCTS musi wygrać co najmniej 95% partii. Gra o znanym rozwiązaniu daje pewność, że bot działa, zanim zaufamy mu w trudniejszych grach."],
+["317","M3b","M","Drabinka TtR","Drabinka na Wsiąść do Pociągu",["312","313","314"],"B-1 – B-3","M3b",
+ "MCTS wygrywa z zachłannym, a zachłanny z losowym, z przedziałem ufności powyżej 50%. Bez tej drabinki metryka udziału umiejętności nie ma sensu."],
+
+["401","M4","M","Symulator","Równoległy symulator",["312"],"S-1, N-1, N-3","",
+ "rulesmith sim z liczbą partii, graczy, botami na miejscach i ziarnem bazowym, na wszystkich rdzeniach. Ziarno partii wynika z ziarna bazowego i jej numeru, więc wynik nie zależy od liczby wątków. Startuje na bocie losowym."],
+["402","M4","S","Wyniki JSONL","Surowe wyniki w JSONL",["401"],"S-2","",
+ "Jedna linia na partię, opcjonalnie z dziennikiem akcji. Z tych danych liczą się metryki, a projektant może je analizować własnymi narzędziami."],
+["403","M4","M","Metryki partii","Metryki przebiegu partii",["402"],"S-3","",
+ "Długość partii (mediana, p10–p90), wygrane według miejsca przy stole, rozkład punktów, zmiany lidera i moment rozstrzygnięcia. Odpowiadają na pytania o tempo i balans."],
+["404","M4","M","Umiejętność","Metryki decyzji i umiejętności",["403","317"],"S-3","M4",
+ "Liczba legalnych akcji na decyzję, udział ruchów wymuszonych i wygrane mocniejszego bota ze słabszym. W Wojnie udział umiejętności musi wyjść nieodróżnialny od zera. Potrzebuje drabinki botów z M3b."],
+["405","M4","M","Elementy i strategie","Metryki elementów i strategii",["403","315"],"S-3","",
+ "Użycie kart, akcji i pól oraz jego związek z wygraną, a do tego macierz profili strategii każdy z każdym. Pokazuje martwe i zbyt mocne elementy oraz strategie dominujące."],
+["406","M4","S","Przedziały ufności","Przedziały ufności i gry syntetyczne",["403"],"S-4","",
+ "Każda metryka procentowa dostaje przedział ufności 95%. Gry syntetyczne o znanej przewadze pierwszego gracza sprawdzają, że przedział trafia w prawdziwą wartość."],
+["407","M4","S","Wznawianie","Przerwanie, wznowienie i postęp",["401"],"S-6","",
+ "Długi przebieg można przerwać i wznowić z identycznym wynikiem końcowym, a postęp widać na żywo w terminalu. Przydaje się też do dogrywania partii przy celach nierozstrzygniętych."],
+["408","M4","M","Porównanie wariantów","Porównanie wariantów",["406","105"],"S-5, D-8","",
+ "Dwie wersje zasad lub parametrów na tych samych ziarnach, z różnicą i istotnością dla każdej metryki. Wariant to drugi plik DSL albo nadpisany parametr. Odpowiada na pytanie, czy zmiana pomogła."],
+["409","M4","M","Cele jako testy","Cele jako testy",["406","407"],"G-1 – G-4, D-10","",
+ "Asercje na metrykach w sekcji goals, z wynikiem spełniony, niespełniony albo nierozstrzygnięty. Przy nierozstrzygniętym symulator dogrywa partie, a niespełniony cel daje niezerowy kod wyjścia rulesmith goals."],
+["410","M4","L","Raport HTML/JSON","Raport HTML i JSON",["403","409"],"R-1, R-2, R-5","",
+ "Samodzielny plik HTML działający offline i JSON z tymi samymi danymi: status celów, metryki z wykresami, tabela elementów i wyniki fuzzera. Każda liczba podaje przebieg, liczbę partii, ziarno i hash DSL."],
+["411","M4","M","Raport: porównanie","Porównanie przebiegów w raporcie",["410","408"],"R-3, S-5","M4",
+ "Dwa przebiegi obok siebie z różnicami. Kryterium M4: raport pokazuje różnicę dla wariantu „dobierz 3 karty zamiast 2”."],
+["412","M4","S","Zapis partii","Zapis wybranych partii",["410"],"R-4","",
+ "Tekstowy przebieg partii najkrótszej, najdłuższej, medianowej i każdej zakończonej awarią. Pokazuje, co liczby z raportu znaczą w konkretnej partii."],
+["413","M4","S","Odtwarzalność","Odtwarzalność przebiegu",["402"],"N-6","",
+ "Każdy przebieg zapisuje wersję narzędzia, hash DSL, ziarna i konfigurację, a jedno polecenie powtarza go z identycznym wynikiem. Dzięki temu wyniki z raportu da się sprawdzić."],
+["414","M4","M","init i run","init i run",["410","404","405","307","306","413"],"CLI, N-2","M4",
+ "rulesmith init zakłada projekt gry, a rulesmith run łączy check, fuzz, sim, goals i report. Dla Wsiąść do Pociągu cała pętla mieści się w 10 minutach na 8 rdzeniach. Tu schodzą się trzy strumienie po M2."],
+
+["501","M5","M","Dostawcy modelu","Dostawcy modelu",["414"],"T-8, N-5, N-9","",
+ "Wspólny interfejs z trzema implementacjami: claude -p (domyślny), API Anthropic i endpoint zgodny z OpenAI, np. vLLM. Raportuje model, czas, wywołania i tokeny, a po błędzie dostawcy zachowuje postęp. Technicznie nie zależy od reszty, więc można go zacząć wcześniej, jeśli zwolni się sesja."],
+["502","M5","L","translate","Tłumaczenie opisu na DSL",["501"],"T-1, T-2","",
+ "rulesmith translate bierze opis zasad po polsku lub angielsku i zwraca DSL, listę założeń, pytania o niejasności i scenariusze kontrolne. Prompt zawiera specyfikację DSL i przykłady z korpusu."],
+["503","M5","S","Pętla poprawek","Pętla poprawek",["502"],"T-3, D-7","",
+ "Błędy parsera i walidacji w JSON wracają do modelu, domyślnie do trzech prób. Po wyczerpaniu prób narzędzie pokazuje ostatnią wersję i błędy."],
+["504","M5","M","Pytania","Pytania zamiast zgadywania",["502"],"T-4","",
+ "Tłumacz zapisuje pytania do pliku, projektant odpowiada, a kolejne translate uwzględnia odpowiedzi. Nierozstrzygnięte niejasności dostają w DSL jawny znacznik założenia. To główna obrona przed DSL innej gry niż zamierzona."],
+["505","M5","M","explain","Odczyt zwrotny explain",["414"],"T-5","",
+ "rulesmith explain tworzy z AST streszczenie zasad zwykłym językiem, z szablonów, bez modelu. Projektant sprawdza nim, czy narzędzie zrozumiało grę. Potrzebuje tylko AST, więc też da się zrobić wcześniej."],
+["506","M5","S","Zatwierdzanie scen.","Zatwierdzanie scenariuszy kontrolnych",["502"],"T-6, F-6","",
+ "Tłumacz proponuje 10–30 scenariuszy w formacie z US-306, a projektant je zatwierdza. Zatwierdzone trafiają do projektu i uruchamia je check jako testy regresji zasad."],
+["507","M5","M","Edycja z diffem","Minimalna edycja istniejącego DSL",["502"],"T-7, T-9","",
+ "Przy zmianie opisu tłumacz edytuje istniejący DSL minimalnie i pokazuje diff, zamiast generować plik od nowa. Ręczne poprawki zostają, bo DSL jest źródłem prawdy."],
+["508","M5","S","Cele ze słów","Cele i profile ze słów",["502"],"G-5, B-4","",
+ "Cele zapisane słowami tłumacz zamienia na asercje w sekcji goals. Może też proponować profile strategii do zatwierdzenia."],
+["509","M5","M","Prompt i eval","Wersjonowany prompt i eval",["503","504"],"T-10","",
+ "Prompt wersjonowany w repo i eval na korpusie: opis, DSL, test różnicowy, scenariusze. Eval uruchamia się na każdym dostawcy, więc jakość modeli lokalnych da się porównać liczbowo."],
+["510","M5","M","TtR z opisu","Wsiąść do Pociągu z opisu słownego",["509","506"],"T-1 – T-7","M5",
+ "Z opisu słownego Wsiąść do Pociągu powstaje DSL, który przechodzi test różnicowy z M2 po najwyżej trzech rundach pytań i poprawek. To kryterium M5."],
+["511","MVP","M","Pełna pętla MVP","Pełna pętla MVP",["510","505","507","508"],"Scenariusze z PRD, N-2","MVP",
+ "Cała pętla z PRD na Wsiąść do Pociągu: opis, translate z pytaniami, zatwierdzone scenariusze, run, zmiana zasady i porównanie z poprzednim wariantem. Od zmiany zasady do raportu mniej niż 10 minut. Po tej story MVP jest gotowe."],
+
+["601","E2","","Silnik w WASM","Silnik w przeglądarce",["511"],"Etap 2","",
+ "Silnik skompilowany do WASM działa w przeglądarce z tym samym hashem stanu co natywnie. Tester otwiera prototyp z linku, bez instalacji. Korzysta z przenośności pilnowanej od M0."],
+["602","E2","","UI z DSL","Interfejs generowany z DSL",["601"],"Etap 2","",
+ "Strefy, karty i plansza-graf wyświetlają się na podstawie modelu gry z DSL. Nie trzeba budować interfejsu ręcznie dla każdej gry, a grafika gier zostaje poza zakresem."],
+["603","E2","","Gra przez link","Partia przy jednym ekranie i online",["602"],"Etap 2","",
+ "Partia z innymi ludźmi przy jednym ekranie albo przez link. Pozwala testować z osobami, których nie ma obok."],
+["604","E2","","Logi ludzi","Logi ludzi w metrykach",["603"],"Etap 2","",
+ "Partie ludzi zapisują się w formacie symulatora i trafiają do tych samych metryk co boty. Raport porównuje ludzi z botami, co ogranicza ryzyko, że boty grają inaczej niż ludzie."],
+["605","E2","","Automat wroga","Automat wroga",["511"],"Etap 2","",
+ "Akcje systemu sterowane talią lub regułą, dla gier kooperacyjnych. Modeluje przeciwnika, za którym nie stoi żaden gracz."],
+["606","E2","","Pandemic","Pandemic w korpusie",["605"],"Etap 2","E2",
+ "Pandemic (bazowy) w DSL sprawdza kooperację, automat wroga i strojenie trudności. Gra wzorcowa etapu 2."],
+
+["701","E3","","Strojenie","Strojenie parametrów",["606"],"Etap 3","",
+ "Narzędzie samo przeszukuje nazwane parametry DSL, aż cele przejdą. Projektant nie zgaduje liczb ręcznie."],
+["702","E3","","Mutacje zasad","Mutacje zasad",["701"],"Etap 3","",
+ "Biblioteka mechanik jako klocków DSL i warianty zasad oceniane tymi samymi metrykami i celami. Pozwala szybko porównywać pomysły na mechanikę."],
+["703","E3","","Współprojektant","Współprojektant LLM",["702"],"Etap 3","",
+ "Model proponuje mechaniki w DSL na podstawie tematu i celów. Każda propozycja przechodzi symulację, zanim projektant ją zobaczy."],
+["704","E3","","Interfejs webowy","Interfejs webowy",["604"],"Etap 3","",
+ "Edycja opisu, uruchamianie przebiegów i raport w przeglądarce, z polskim interfejsem. Projektant nietechniczny pracuje bez terminala i bez czytania DSL."],
+["706","E3","","Rejestr funkcji","Rejestr funkcji w Ruście",["606"],"Etap 3, decyzja 3","",
+ "Nazwane funkcje w Ruście dla efektów, których DSL nie wyraża, każda z testem. Zachowują determinizm i build do WASM, w przeciwieństwie do osadzonego języka skryptowego."],
+["705","E3","","Terraformacja","Terraformacja Marsa w korpusie",["706"],"Etap 3","E3",
+ "Setki unikalnych kart, efekty, wyzwalacze i balans korporacji. Wyrocznią różnicową może być otwarta implementacja online. Gra wzorcowa etapu 3."],
+["707","E3","","Brass, Slay the Spire","Brass i Slay the Spire w korpusie",["705"],"Etap 3","",
+ "Gry z ciężką ekonomią i kooperacyjnym deckbuildingiem poszerzają zakres DSL. Etap 3 lub później."],
+
+["801","E4","","Pakiet eksportu","Pakiet eksportu",["707","704"],"Etap 4","",
+ "DSL, dane, silnik jako biblioteka natywna i WASM oraz szablon klienta w jednym pakiecie. Programista gry dostaje gotową logikę zamiast pisać ją od zera."],
+["802","E4","","Klient Tauri","Klient do dystrybucji",["801"],"Etap 4, decyzja 7","",
+ "Klient webowy z etapu 2 opakowany w Tauri do wydania na Steamie. Godot tylko dla gry wymagającej 3D lub rozbudowanej animacji."],
+["803","E4","","Multiplayer","Serwer multiplayer",["801"],"Etap 4","",
+ "Serwer jest sędzią na tym samym silniku, a dziennik akcji służy jako protokół. Gra online ma dokładnie te same zasady co narzędzie."],
+["804","E4","","Przeciwnicy AI","Przeciwnicy AI",["801"],"Etap 4","",
+ "Boty z drabinki jako przeciwnicy z poziomami trudności i limitem czasu na ruch."],
+["805","E4","","Własna gra","Własna gra autora",["802","803","804"],"Etap 4","E4",
+ "Własna gra autora przechodzi całą ścieżkę od opisu zasad do gry cyfrowej. Wybór gry po M4, według kryteriów z PRD."]
+];
+
+const LANES = {
+  M0: { name: "M0 Szkielet" }, M1: { name: "M1 DSL i silnik" }, M2: { name: "M2 Wsiąść do Pociągu" },
+  M3a: { name: "M3a Fuzzer", crit: "5 z 5 wstrzykniętych błędów znalezionych i skróconych do najwyżej 20 akcji." },
+  M3b: { name: "M3b Boty", crit: "Nim: MCTS wygrywa co najmniej 95% z pozycji wygrywających. Wsiąść do Pociągu: MCTS > zachłanny > losowy, istotnie powyżej 50%." },
+  M4: { name: "M4 Metryki, cele, raport", crit: "Wojna: udział umiejętności nieodróżnialny od zera. run trwa najwyżej 10 minut. Raport pokazuje efekt „dobierz 3 karty zamiast 2”." },
+  M5: { name: "M5 Tłumacz" }, MVP: { name: "Gotowość MVP" },
+  E2: { name: "Etap 2 Prototyp" }, E3: { name: "Etap 3 Narzędzie projektanta" }, E4: { name: "Etap 4 Gra cyfrowa" }
+};
+const PHASES = [
+  { id: "m0", title: "M0 Szkielet", lanes: ["M0"], c: "M0", goal: "Repo, w którym od pierwszego commita obowiązują determinizm, przenośność i granice modułów.", crit: "CI zielone na trzech systemach, rulesmith --version działa." },
+  { id: "m1", title: "M1 DSL i silnik", lanes: ["M1"], c: "M1", goal: "Dwie proste gry w DSL rozgrywają się deterministycznie, natywnie i w WASM.", crit: "Nim i Wojna: 10 000 losowych partii bez błędu, identyczny hash powtórki natywnie i w WASM." },
+  { id: "m2", title: "M2 Wsiąść do Pociągu", lanes: ["M2"], c: "M2", goal: "Pierwsza prawdziwa gra w DSL i wyrocznia, która sprawdza silnik.", crit: "1 000 000 partii z identycznymi punktami, trasami i długością w silniku i w implementacji referencyjnej. Wydajność z N-2 zmierzona." },
+  { id: "m3-m4", title: "M3 i M4 równolegle", lanes: ["M3a", "M3b", "M4"], c: "M3b", goal: "Po M2 trzy niezależne strumienie: fuzzer, boty oraz metryki z celami i raportem. Symulator rusza na bocie losowym, a metryki umiejętności i strategii czekają na drabinkę botów.", crit: "" },
+  { id: "m5", title: "M5 Tłumacz", lanes: ["M5"], c: "M5", goal: "Projektant zaczyna od opisu zasad zwykłym językiem, a nie od DSL. Tłumacz jest na końcu, bo potrzebuje stabilnego DSL i wyroczni z M2.", crit: "Z opisu słownego Wsiąść do Pociągu powstaje DSL, który przechodzi test różnicowy po najwyżej 3 rundach pytań i poprawek." },
+  { id: "mvp", title: "Gotowość MVP", lanes: ["MVP"], c: "MVP", goal: "Pełna pętla z PRD na Wsiąść do Pociągu.", crit: "Od zmiany zasady do raportu mniej niż 10 minut." },
+  { id: "etap-2", title: "Etap 2 Prototyp i ludzie", lanes: ["E2"], c: "E2", goal: "Grywalny prototyp przez link i porównanie botów z ludźmi. Stories ramowe, do doprecyzowania przed startem etapu.", crit: "" },
+  { id: "etap-3", title: "Etap 3 Narzędzie projektanta", lanes: ["E3"], c: "E3", goal: "Narzędzie samo proponuje i stroi zasady, a projektant nietechniczny pracuje w przeglądarce.", crit: "" },
+  { id: "etap-4", title: "Etap 4 Gra cyfrowa", lanes: ["E4"], c: "E4", goal: "Eksport do gry cyfrowej z multiplayerem i przeciwnikami AI na tym samym silniku.", crit: "" }
+];
+const SIZE_W = { S: 1, M: 3, L: 5 };
+
+// ---- stan realizacji (aktualizuje orkiestrator; źródło: docs/status.md na gałęzi sesji) ----
+const UPDATED = "29 listopada 2026, 12:20";
+const REPO = "https://github.com/lukaszgajownik-og/super-image";
+const ST = {
+  "001": ["done", "APPROVE, PASS, bez poprawek"],
+  "002": ["done", "1 runda poprawek: 3 luki w zakazach N-3/N-4, CRLF"],
+  "003": ["done", "APPROVE, PASS, bez poprawek"],
+  "004": ["done", "1 runda poprawek: 6 błędów CLI znalezionych przez Testera"],
+  "005": ["done", "APPROVE, PASS, bez poprawek"],
+  "101": ["done", "1 runda poprawek: 1 blocker i 3 major, potwierdzone"],
+  "102": ["wip", "Implementer pisze parser"],
+  "104": ["todo", "Brief UX gotowy"],
+  "108": ["todo", "Brief UX gotowy"],
+  "207": ["wip", "Implementer rozszerza specyfikację, równolegle z M1"]
+};
+const ST_LABEL = { done: "zrobione", wip: "w toku", review: "weryfikacja", blocked: "zablokowane", todo: "do zrobienia" };
+const ST_MARK = { done: "✓", wip: "●", review: "◐", blocked: "✕", todo: "" };
+const stOf = id => (ST[id] ? ST[id][0] : "todo");
+const MILESTONES = [
+  { key: "M0", name: "M0 Szkielet", state: "zakończony, kryterium spełnione (CI #6 zielone na 3 systemach)", branch: "m0-skeleton", pr: REPO + "/pull/1", report: REPO + "/blob/m0-skeleton/docs/reports/M0.md" },
+  { key: "M1", name: "M1 DSL i silnik", state: "w toku: specyfikacja gotowa, parser w budowie", branch: "m1-dsl-engine" },
+  { key: "M2", name: "M2 Wsiąść do Pociągu", state: "przygotowanie: wspólny opis zasad gotowy, rozszerzenie DSL w toku", branch: "m1-dsl-engine" }
+];
+
+// ---- model ----
+const S = {}; const ORDER = [];
+for (const r of RAW) {
+  const [id, ms, size, short, title, deps, reqs, crit, desc] = r;
+  S[id] = { id, ms, size, short, title, deps, reqs, crit, desc, kids: [] }; ORDER.push(id);
+}
+for (const id of ORDER) for (const d of S[id].deps) S[d].kids.push(id);
+const laneToPhase = {}; PHASES.forEach((p, i) => p.lanes.forEach(l => laneToPhase[l] = i));
+for (const id of ORDER) S[id].phase = laneToPhase[S[id].ms];
+
+// poziom w fazie
+function lvl(id) {
+  const s = S[id]; if (s.lvl !== undefined) return s.lvl;
+  let m = -1; for (const d of s.deps) if (S[d].phase === s.phase) m = Math.max(m, lvl(d));
+  return (s.lvl = m + 1);
+}
+ORDER.forEach(lvl);
+let off = 0;
+PHASES.forEach((p, i) => {
+  const ids = ORDER.filter(id => S[id].phase === i);
+  p.ids = ids; p.nLvl = Math.max(...ids.map(id => S[id].lvl)) + 1; p.stepStart = off + 1;
+  ids.forEach(id => S[id].step = off + S[id].lvl + 1); off += p.nLvl;
+});
+const TOTAL_STEPS = off;
+
+// ścieżka krytyczna do MVP (wagi z rozmiarów)
+const dist = {}, prev = {};
+function dd(id) {
+  if (dist[id] !== undefined) return dist[id];
+  let best = 0, bp = null;
+  for (const d of S[id].deps) { const v = dd(d); if (v > best) { best = v; bp = d; } }
+  prev[id] = bp; return (dist[id] = best + (SIZE_W[S[id].size] || 0));
+}
+dd("511");
+const CP = []; for (let c = "511"; c; c = prev[c]) CP.unshift(c);
+const CPset = new Set(CP);
+
+// ---- układ grafu ----
+const NW = 130, NH = 40, GX = 10, VG = 24, GUT = 40, PH_HEAD = 34, LANE_HEAD = 18, LANE_GAP = 22, PAD_R = 12;
+const SEQ_CAP = 6, PAR_CAP = 2;
+const laneW = PAR_CAP * NW + (PAR_CAP - 1) * GX;
+const contentW = Math.max(SEQ_CAP * NW + (SEQ_CAP - 1) * GX, 3 * laneW + 2 * LANE_GAP);
+const W = GUT + contentW + PAD_R;
+const POS = {}; const bands = []; const stepLabels = [];
+let y = 10;
+PHASES.forEach((p, pi) => {
+  const par = p.lanes.length > 1;
+  const top = y; y += PH_HEAD + (par ? LANE_HEAD : 0);
+  const laneX = {};
+  p.lanes.forEach((l, li) => {
+    if (par) laneX[l] = { x0: GUT + li * (laneW + LANE_GAP), w: laneW, cap: PAR_CAP };
+    else laneX[l] = { x0: GUT, w: contentW, cap: SEQ_CAP };
+  });
+  for (let L = 0; L < p.nLvl; L++) {
+    let rowsHere = 1; const placed = {};
+    for (const l of p.lanes) {
+      const ids = p.ids.filter(id => S[id].ms === l && S[id].lvl === L);
+      const bc = id => { const ps = S[id].deps.filter(d => POS[d]); return ps.length ? ps.reduce((a, d) => a + POS[d].cx, 0) / ps.length : 1e9; };
+      ids.sort((a, b) => bc(a) - bc(b) || a.localeCompare(b));
+      placed[l] = ids; rowsHere = Math.max(rowsHere, Math.ceil(ids.length / laneX[l].cap) || 1);
+    }
+    stepLabels.push({ y: y + NH / 2, n: p.stepStart + L });
+    for (const l of p.lanes) {
+      const { x0, w, cap } = laneX[l]; const ids = placed[l];
+      for (let r = 0; r * cap < ids.length; r++) {
+        const rowIds = ids.slice(r * cap, r * cap + cap);
+        const rw = rowIds.length * NW + (rowIds.length - 1) * GX;
+        let x = x0 + (w - rw) / 2;
+        rowIds.forEach(id => { POS[id] = { x, y: y + r * (NH + VG), cx: x + NW / 2 }; x += NW + GX; });
+      }
+    }
+    y += rowsHere * (NH + VG);
+  }
+  y += 4;
+  bands.push({ p, top, bottom: y, par, laneX });
+  y += 8;
+});
+const H = y + 6;
+
+// ---- render SVG ----
+const esc = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+function svg() {
+  let o = `<svg id="g" xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Graf zależności user stories">`;
+  bands.forEach((b, i) => {
+    if (i % 2 === 0) o += `<rect class="band" x="0" y="${b.top}" width="${W}" height="${b.bottom - b.top}"/>`;
+    o += `<text class="ph-title" style="--c:var(--c-${b.p.c})" x="${GUT}" y="${b.top + 22}">${esc(b.p.title)}</text>`;
+    if (b.par) b.p.lanes.forEach(l => { o += `<text class="lane-title" style="--c:var(--c-${l})" x="${b.laneX[l].x0}" y="${b.top + PH_HEAD + 8}">${esc(LANES[l].name)}</text>`; });
+  });
+  o += `<text class="stepno" x="${GUT / 2}" y="24" style="font-size:9.5px;letter-spacing:.06em">KROK</text>`;
+  stepLabels.forEach(s => { o += `<text class="stepno" x="${GUT / 2}" y="${s.y + 4}">${s.n}</text>`; });
+  o += `<g id="edges">`;
+  for (const id of ORDER) for (const d of S[id].deps) {
+    const a = POS[d], b = POS[id]; const x1 = a.cx, y1 = a.y + NH, x2 = b.cx, y2 = b.y;
+    const k = Math.max(14, (y2 - y1) * 0.45);
+    const cp = CPset.has(id) && CPset.has(d) && prev[id] === d ? " cpe" : "";
+    o += `<path class="edge${cp}" data-f="${d}" data-t="${id}" d="M${x1},${y1} C${x1},${y1 + k} ${x2},${y2 - k} ${x2},${y2}"/>`;
+  }
+  o += `</g><g id="nodes">`;
+  for (const id of ORDER) {
+    const s = S[id], p = POS[id];
+    const cls = "node" + (s.crit ? " milestone" : "") + (CPset.has(id) ? " cpn" : "") + " st-" + stOf(id);
+    o += `<g class="${cls}" data-id="${id}" tabindex="0" role="button" aria-label="US-${id} ${esc(s.title)}" style="--c:var(--c-${s.ms})" transform="translate(${p.x},${p.y})">`
+      + `<rect width="${NW}" height="${NH}" rx="6"/>`
+      + `<text class="nid" x="9" y="15">US-${id}</text>`
+      + (s.size ? `<text class="nsz" x="${NW - 8}" y="15">${s.size}</text>` : "")
+      + `<text class="nt" x="9" y="31">${esc(s.short)}</text>`
+      + (ST_MARK[stOf(id)] ? `<text class="nst" x="${NW - 8}" y="32">${ST_MARK[stOf(id)]}</text>` : "")
+      + `<title>US-${id} · ${ST_LABEL[stOf(id)]}</title></g>`;
+  }
+  return o + `</g></svg>`;
+}
+document.getElementById("graphbox").innerHTML = svg();
+
+// ---- nagłówek ----
+const mvpIds = ORDER.filter(id => S[id].phase <= 5);
+const cpDays = CP.reduce((a, id) => a + (SIZE_W[S[id].size] || 0), 0);
+document.getElementById("stats").innerHTML =
+  `<span><b>${ORDER.length}</b> stories</span><span><b>${mvpIds.length}</b> w MVP</span><span><b>${TOTAL_STEPS}</b> kroków, w tym <b>${PHASES[5].stepStart}</b> do MVP</span><span>ścieżka krytyczna MVP: <b>${CP.length}</b> stories</span>`;
+document.getElementById("phasenav").innerHTML = PHASES.map(p => `<a href="#faza-${p.id}" style="--c:var(--c-${p.c})"><span class="dot"></span>${esc(p.title)}</a>`).join("");
+
+// ---- postęp ----
+function countSt(ids) { const c = { done: 0, wip: 0, review: 0, blocked: 0, todo: 0 }; ids.forEach(id => c[stOf(id)]++); return c; }
+function bar(label, ids, color) {
+  const c = countSt(ids), n = ids.length || 1, active = c.wip + c.review;
+  const pct = v => (100 * v / n).toFixed(1) + "%";
+  return `<div class="pbar" style="--c:var(--c-${color})"><div class="top"><b><span class="dot"></span> ${esc(label)}</b><span>${c.done}/${ids.length} zrobione${active ? ` · ${active} w toku` : ""}</span></div>
+    <div class="track" role="img" aria-label="${esc(label)}: ${c.done} z ${ids.length} zrobione, ${active} w toku"><i class="d" style="width:${pct(c.done)}"></i><i class="w" style="width:${pct(active)}"></i></div></div>`;
+}
+function renderProgress() {
+  const byMs = ms => ORDER.filter(id => S[id].ms === ms);
+  const mvp = ORDER.filter(id => S[id].phase <= 5), all = ORDER;
+  const cm = countSt(mvp);
+  const bars = [bar("Całe MVP", mvp, "MVP")].concat(
+    [["M0","M0 Szkielet"],["M1","M1 DSL i silnik"],["M2","M2 Wsiąść do Pociągu"],["M3a","M3a Fuzzer"],["M3b","M3b Boty"],["M4","M4 Metryki, cele, raport"],["M5","M5 Tłumacz"]].map(([k, n]) => bar(n, byMs(k), k)),
+    [bar("Etapy 2–4", all.filter(id => S[id].phase > 5), "E2")]).join("");
+  const rows = MILESTONES.map(m => `<tr><td><span class="dot" style="--c:var(--c-${m.key})"></span> ${esc(m.name)}</td><td>${esc(m.state)}</td><td class="mono" style="font-size:12.5px">${esc(m.branch)}</td><td>${m.pr ? `<a href="${m.pr}">PR</a>` : "—"}${m.report ? ` · <a href="${m.report}">raport</a>` : ""}</td></tr>`).join("");
+  const active = ORDER.filter(id => ["wip", "review", "blocked"].includes(stOf(id)));
+  document.getElementById("progress").innerHTML = `
+    <div style="display:flex;justify-content:space-between;gap:8px 16px;flex-wrap:wrap;align-items:baseline"><h2>Postęp realizacji</h2><span class="updated">Stan na ${esc(UPDATED)} · <a href="${REPO}/blob/ccr-546d0d6b-gie6r2/docs/status.md" style="color:var(--down)">pełny status na GitHubie</a></span></div>
+    <div class="pbars">${bars}</div>
+    <div class="mwrap"><table class="mtable"><thead><tr><th>Kamień</th><th>Stan</th><th>Gałąź</th><th>Linki</th></tr></thead><tbody>${rows}</tbody></table></div>
+    <div><div class="lbl">Teraz w toku</div>${active.length ? `<div class="chips">${active.map(chip).join("")}</div>` : `<span class="none">nic</span>`}</div>`;
+}
+
+// ---- stan i podświetlenie ----
+let sel = null, showCP = false;
+function anc(id, set = new Set()) { for (const d of S[id].deps) if (!set.has(d)) { set.add(d); anc(d, set); } return set; }
+function desc(id, set = new Set()) { for (const k of S[id].kids) if (!set.has(k)) { set.add(k); desc(k, set); } return set; }
+const chip = id => `<button class="chip" type="button" data-go="${id}" style="--c:var(--c-${S[id].ms})">US-${id}</button>`;
+const chips = ids => ids.length ? `<div class="chips">${ids.map(chip).join("")}</div>` : `<span class="none">brak</span>`;
+const laneName = id => LANES[S[id].ms].name;
+
+function apply() {
+  const g = document.getElementById("g");
+  const A = sel ? anc(sel) : null, D = sel ? desc(sel) : null;
+  g.querySelectorAll(".node").forEach(n => {
+    const id = n.dataset.id;
+    n.classList.toggle("sel", id === sel);
+    n.classList.toggle("dim", !!sel && id !== sel && !A.has(id) && !D.has(id));
+    n.classList.toggle("cp", showCP && CPset.has(id));
+  });
+  g.querySelectorAll(".edge").forEach(e => {
+    const f = e.dataset.f, t = e.dataset.t;
+    const up = !!sel && (t === sel || A.has(t)) && A.has(f);
+    const down = !!sel && (f === sel || D.has(f)) && D.has(t);
+    e.classList.toggle("up", up); e.classList.toggle("down", down);
+    e.classList.toggle("dim", !!sel && !up && !down);
+    e.classList.toggle("cp", showCP && !sel && e.classList.contains("cpe"));
+  });
+  document.querySelectorAll(".card.is-sel").forEach(c => c.classList.remove("is-sel"));
+  if (sel) document.getElementById("card-" + sel)?.classList.add("is-sel");
+  panel();
+}
+
+function legend() {
+  const items = [["M0","M0 Szkielet"],["M1","M1 DSL i silnik"],["M2","M2 Wsiąść do Pociągu"],["M3a","M3a Fuzzer"],["M3b","M3b Boty"],["M4","M4 Metryki i raport"],["M5","M5 Tłumacz"],["E2","Etapy 2–4"]];
+  return `<div><div class="lbl">Kamienie</div><div class="legend" style="grid-template-columns:repeat(2,minmax(0,1fr))">${items.map(([m, n]) => `<div style="--c:var(--c-${m})"><span class="dot"></span>${esc(n)}</div>`).join("")}</div></div>`;
+}
+function panel() {
+  const el = document.getElementById("panel");
+  const cpToggle = `<label class="toggle"><input type="checkbox" id="cpbox" ${showCP ? "checked" : ""}> Pokaż ścieżkę krytyczną MVP</label>`;
+  if (!sel) {
+    el.innerHTML = `<div class="lbl">Szczegóły</div><h3>Wybierz story</h3>
+      <p class="hint">Kliknij prostokąt w grafie albo identyfikator na liście. Graf pokaże, od czego story zależy i co odblokowuje.</p>
+      ${legend()}
+      <div><div class="lbl">Stan</div><div class="legend" style="grid-template-columns:repeat(2,minmax(0,1fr))"><div style="--c:var(--ok)"><span class="sw" style="background:color-mix(in srgb,var(--ok) 22%,var(--surface))"></span>✓ zrobione</div><div style="--c:var(--wip)"><span class="sw"></span>● w toku</div><div style="--c:var(--wip)"><span class="sw" style="border-style:dashed"></span>◐ weryfikacja</div><div style="--c:var(--bad)"><span class="sw"></span>✕ zablokowane</div></div></div>
+      <div class="legend"><div style="--c:var(--ink)"><span class="ln"></span>od czego zależy</div><div style="--c:var(--down)"><span class="ln"></span>co odblokowuje</div><div style="--c:var(--accent)"><span class="ln"></span>ścieżka krytyczna</div><div><svg width="22" height="14" aria-hidden="true"><rect x="1" y="1" width="20" height="12" rx="3" fill="none" stroke="currentColor" stroke-width="2"/></svg>kryterium kamienia</div></div>
+      ${cpToggle}
+      <div><div class="lbl">Ścieżka krytyczna MVP</div><p class="hint" style="margin-bottom:8px">Najdłuższy łańcuch zależności do US-511, ważony rozmiarem (S = 1, M = 3, L = 5 dni, górne granice): około ${cpDays} dni pracy agenta. Opóźnienie którejkolwiek z tych stories przesuwa MVP.</p>${chips(CP)}</div>`;
+  } else {
+    const s = S[sel];
+    const ph = PHASES[s.phase];
+    el.innerHTML = `<div class="lbl">Krok ${s.step} · ${esc(laneName(sel))}</div>
+      <h3><span class="mono" style="color:var(--c-${s.ms})">US-${sel}</span> ${esc(s.title)}</h3>
+      <div class="meta"><span class="tag st-${stOf(sel)}">${ST_LABEL[stOf(sel)]}</span>${s.size ? `<span class="tag">rozmiar ${s.size}</span>` : ""}${s.crit ? `<span class="tag crit" style="--c:var(--c-${s.ms})">kryterium ${esc(s.crit === "MVP" ? "MVP" : s.crit.startsWith("E") ? "etapu" : s.crit)}</span>` : ""}${CPset.has(sel) ? `<span class="tag cp">ścieżka krytyczna</span>` : ""}</div>
+      ${ST[sel] ? `<div class="stnote">${esc(ST[sel][1])}</div>` : ""}
+      <p>${esc(s.desc)}</p>
+      <div><div class="lbl">Wymagania</div><div class="mono" style="font-size:13px">${esc(s.reqs)}</div></div>
+      <div><div class="lbl">Zależy od</div>${chips(s.deps)}</div>
+      <div><div class="lbl">Odblokowuje</div>${chips(s.kids)}</div>
+      <div class="hint">Wszystkie poprzedniki: ${anc(sel).size}, wszystkie następniki: ${desc(sel).size}.</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" type="button" data-scroll="${sel}">Pokaż na liście</button><button class="btn" type="button" data-clear>Wyczyść wybór</button></div>
+      ${cpToggle}`;
+  }
+}
+
+// ---- lista ----
+function card(id) {
+  const s = S[id];
+  return `<article class="card" id="card-${id}" style="--c:var(--c-${s.ms})">
+    <div class="row1"><span class="cid">US-${id}</span>${stOf(id) !== "todo" ? `<span class="tag st-${stOf(id)}">${ST_LABEL[stOf(id)]}</span>` : ""}${s.size ? `<span class="tag">${s.size}</span>` : ""}${PHASES[s.phase].lanes.length > 1 ? `<span class="tag">${esc(LANES[s.ms].name)}</span>` : ""}${s.crit ? `<span class="tag crit">kryterium</span>` : ""}${CPset.has(id) ? `<span class="tag cp">krytyczna</span>` : ""}</div>
+    <h4><button type="button" data-pick="${id}">${esc(s.title)}</button></h4>
+    ${ST[id] ? `<div class="stnote">${esc(ST[id][1])}</div>` : ""}
+    <p>${esc(s.desc)}</p>
+    <div class="deps"><div>Zależy od: ${s.deps.length ? s.deps.map(chip).join("") : "<span>nic</span>"}</div><div>Odblokowuje: ${s.kids.length ? s.kids.map(chip).join("") : "<span>nic</span>"}</div></div>
+    <div class="reqs">${esc(s.reqs)}</div>
+  </article>`;
+}
+let html = "";
+PHASES.forEach(p => {
+  const laneCrit = p.lanes.length > 1 ? `<div class="lanes-crit">${p.lanes.map(l => `<div style="--c:var(--c-${l})"><b>${esc(LANES[l].name)}</b> · ${esc(LANES[l].crit)}</div>`).join("")}</div>` : "";
+  html += `<section class="phase" id="faza-${p.id}" style="--c:var(--c-${p.c})"><div class="phase-head">
+    <div class="eyebrow">Kroki ${p.stepStart}${p.nLvl > 1 ? "–" + (p.stepStart + p.nLvl - 1) : ""} · ${p.ids.length} ${p.ids.length === 1 ? "story" : "stories"}</div>
+    <h3><span class="dot"></span>${esc(p.title)}</h3>
+    <p>${esc(p.goal)}${p.crit ? ` <b>Kryterium:</b> ${esc(p.crit)}` : ""}</p>${laneCrit}</div>`;
+  for (let L = 0; L < p.nLvl; L++) {
+    const ids = p.ids.filter(id => S[id].lvl === L).sort((a, b) => p.lanes.indexOf(S[a].ms) - p.lanes.indexOf(S[b].ms) || a.localeCompare(b));
+    html += `<div class="step"><div class="step-no">krok<b>${p.stepStart + L}</b></div><div class="cards">${ids.map(card).join("")}</div></div>`;
+  }
+  html += `</section>`;
+});
+document.getElementById("order").innerHTML = html;
+
+// ---- zdarzenia ----
+function select(id) { sel = id; apply(); }
+function flash(id) { const c = document.getElementById("card-" + id); if (c) c.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "center" }); }
+const gEl = document.getElementById("g");
+gEl.addEventListener("click", e => { const n = e.target.closest(".node"); select(n ? (n.dataset.id === sel ? null : n.dataset.id) : null); });
+gEl.addEventListener("keydown", e => { const n = e.target.closest(".node"); if (n && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); select(n.dataset.id); } });
+document.addEventListener("keydown", e => { if (e.key === "Escape" && sel) select(null); });
+document.addEventListener("click", e => {
+  const go = e.target.closest("[data-go]");
+  if (go) { const id = go.dataset.go; select(id); if (!go.closest(".panel")) flash(id); else { const n = document.querySelector(`.node[data-id="${id}"]`); n && n.focus({ preventScroll: false }); } return; }
+  const pk = e.target.closest("[data-pick]"); if (pk) { select(pk.dataset.pick); return; }
+  const sc = e.target.closest("[data-scroll]"); if (sc) { flash(sc.dataset.scroll); return; }
+  if (e.target.closest("[data-clear]")) { select(null); return; }
+});
+document.addEventListener("change", e => { if (e.target.id === "cpbox") { showCP = e.target.checked; apply(); } });
+renderProgress();
+apply();
+</script>

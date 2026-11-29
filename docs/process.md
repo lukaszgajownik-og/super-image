@@ -1,6 +1,6 @@
 # Proces realizacji
 
-Stories z [user-stories.md](user-stories.md) realizuje zespół subagentów prowadzony przez orkiestratora (główną sesję Claude Code). Definicje ról są w [.claude/agents/](../.claude/agents/). Bieżący stan jest w [status.md](status.md) na gałęzi sesji.
+Stories z [user-stories.md](user-stories.md) realizuje zespół subagentów prowadzony przez orkiestratora (główną sesję Claude Code). Definicje ról są w [.claude/agents/](../.claude/agents/). Bieżący stan jest w [status.md](status.md) na gałęzi sesji oraz na stronie postępu (artefakt „Kolejność stories Rulesmith”, źródło w `docs/tracker/rulesmith-stories.html`, obiekt `ST` i `MILESTONES`), którą orkiestrator aktualizuje przy każdej zmianie statusu.
 
 ## Role
 
