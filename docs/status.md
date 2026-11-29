@@ -4,7 +4,7 @@ Aktualizuje orkiestrator po każdym merge'u. Statusy: `todo`, `w toku`, `review`
 
 | Story | Tytuł | Kamień | Status | Gałąź | Uwagi |
 |---|---|---|---|---|---|
-| US-001 | Workspace z granicami modułów | M0 Szkielet | todo | | |
+| US-001 | Workspace z granicami modułów | M0 Szkielet | w toku | us-001 | Implementer |
 | US-002 | Test granic modułów | M0 Szkielet | todo | | |
 | US-003 | CI na trzech systemach i WASM | M0 Szkielet | todo | | |
 | US-004 | Pusty CLI | M0 Szkielet | todo | | |
