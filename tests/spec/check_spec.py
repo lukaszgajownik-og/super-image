@@ -4,6 +4,10 @@
 # games/war/war.rsm), until the real parser and engine exist (US-102,
 # US-106). Written from the spec only.
 #
+# US-207 D-1 D-3 D-11 N-1: also the constructs added for Ticket to Ride:
+# the sketch of section 17.2, the new grammar, codes, keyword lists, the
+# graph functions of section 8.7 and the list of needs in section 18.1.
+#
 # Run from anywhere:   python3 -I tests/spec/check_spec.py [-v] [-k NAME]
 # Exit code 0 when every check passes, 1 otherwise. Standard library only.
 
@@ -19,10 +23,10 @@ sys.dont_write_bytecode = True  # leave no __pycache__ in the checkout
 
 from rsm_ebnf import Grammar  # noqa: E402
 from rsm_engine import Engine, RuleError, action_text, floor_div, floor_mod, I64_MIN, I64_MAX  # noqa: E402
-from rsm_lexer import KEYWORDS, PREDECLARED, PROPERTY_KEYS, DslError, lex  # noqa: E402
+from rsm_lexer import CONTEXTUAL_VALUES, KEYWORDS, PREDECLARED, PROPERTY_KEYS, DslError, lex  # noqa: E402
 from rsm_parser import parse, parse_with_lost_trivia, strip_trivia  # noqa: E402
 from rsm_rng import MASK, SplitMix64, Xoshiro256StarStar, mix64, rules_stream  # noqa: E402
-from rsm_validate import validate, zone_kinds  # noqa: E402
+from rsm_validate import global_names, validate, zone_kinds  # noqa: E402
 import spec_cases  # noqa: E402
 import war_hand  # noqa: E402
 
@@ -31,6 +35,7 @@ SPEC_PATH = os.path.join(ROOT, "docs", "dsl-spec.md")
 NIM_PATH = os.path.join(ROOT, "games", "nim", "nim.rsm")
 WAR_PATH = os.path.join(ROOT, "games", "war", "war.rsm")
 US004_PATH = os.path.join(ROOT, "docs", "ux", "US-004.md")
+TTR_PATH = os.path.join(ROOT, "docs", "games", "ticket-to-ride.md")
 
 
 def read(path, mode="r"):
@@ -45,6 +50,16 @@ SPEC = read(SPEC_PATH)
 NIM = read(NIM_PATH, "rb")
 WAR = read(WAR_PATH, "rb")
 GRAMMAR = Grammar(SPEC)
+
+
+def _sketch():
+    """US-207: the file of section 17.2, the only ```text block there."""
+    sec = SPEC.split("\n### 17.2 ", 1)[1].split("\n### 17.3 ", 1)[0]
+    blocks = re.findall(r"```text\n(.*?)```", sec, flags=re.S)
+    return blocks[0].encode() if len(blocks) == 1 else b""
+
+
+SKETCH = _sketch()
 
 CHECKS = []
 
@@ -137,6 +152,28 @@ def predeclared_names_are_identifiers_not_keywords():
 
 
 @check
+def contextual_values_are_listed_and_free():
+    # US-207 D-1: section 3.7 lists the contextual values and the property
+    # each belongs to; they are neither keywords nor predeclared names.
+    words = spec_word_block(2)
+    allv = set().union(*CONTEXTUAL_VALUES.values())
+    expect(set(words) == allv, "contextual values differ from 3.7: %s" % sorted(set(words) ^ allv))
+    expect(not (allv & KEYWORDS) and not (allv & PREDECLARED),
+           "contextual values that are reserved: %s" % sorted(allv & (KEYWORDS | PREDECLARED)))
+    para = re.search(r"\*\*Contextual values\*\* are identifiers.*?\n", section("3.7")).group(0)
+    for prop, values in CONTEXTUAL_VALUES.items():
+        m = re.search(r"((?:`[a-z_]+`(?:, | and )?)+) after `%s:`" % prop, para)
+        expect(m, "3.7 does not say which values follow `%s:`" % prop)
+        expect(set(re.findall(r"`([a-z_]+)`", m.group(1))) == values, "3.7 values of `%s:`: %s" % (prop, m.group(1)))
+    # Section 3.7: an action `draw` and a counter `owner` are valid names now.
+    text = spec_cases.base().replace("step main { choose: act }", "step main { choose: draw }") \
+        .replace("action act {", "action draw {").replace("counter score per player", "counter owner per player") \
+        .replace("score(actor) += 1", "owner(actor) += 1")
+    errors = validate(parse(text.encode()))
+    expect(not [e for e in errors if e[0] in ("E2006", "E2007")], "contextual values as names: %s" % errors)
+
+
+@check
 def property_keys_agree_between_3_7_4_1_and_grammar():
     k37 = set(re.findall(r"`([a-z_]+)`", re.search(r"\*\*Property keys\*\* are contextual.*?\)", section("3.7"), flags=re.S).group(0)))
     k41 = set(re.findall(r'"([a-z_]+)"', re.search(r"Quoted property keys \((.*?)\)", section("4.1"), flags=re.S).group(1)))
@@ -213,7 +250,7 @@ def layout_problems(text):
         if line == "" and n < len(lines) and lines[n].strip().startswith("}"):
             problems.append("line %d: blank line before `}`" % n)
     # one-line blocks (3.10)
-    statement_openers = re.compile(r"^\s*(setup|cost|effect|final|if\b.*|\}?\s*else\b.*|for\b.*) \{$")
+    statement_openers = re.compile(r"^\s*(setup|cost|effect|final|if\b.*|\}?\s*else\b.*|for\b.*|procedure\b.*) \{$")
     for n, line in enumerate(lines):
         if not line.rstrip().endswith("{"):
             continue
@@ -233,7 +270,7 @@ def layout_problems(text):
         if len(joined) <= 100:
             problems.append("line %d: block with one plain item should be one line: `%s`" % (n + 1, joined.strip()))
     for n, line in enumerate(lines, start=1):
-        m = re.match(r"^\s*(setup|cost|effect|final|if|for|else)\b.*\{ .* \}$", line)
+        m = re.match(r"^\s*(setup|cost|effect|final|if|for|else|procedure)\b.*\{ .* \}$", line)
         if m:
             problems.append("line %d: statement block on one line" % n)
     return problems
@@ -282,8 +319,55 @@ def war_lexes_parses_and_is_in_the_grammar():
 
 
 @check
+def sketch_lexes_parses_and_is_in_the_grammar():
+    # US-207 D-1 D-11: the sketch of section 17.2 uses every new construct.
+    expect(SKETCH, "section 17.2 has no single ```text block")
+    tokens, _ = lex(SKETCH)
+    expect(GRAMMAR.accepts(tokens, KEYWORDS), "the EBNF of section 4 rejects the sketch of section 17.2")
+    ast = parse(SKETCH)
+    nodes = set()
+    walk = [ast]
+    while walk:
+        x = walk.pop()
+        if isinstance(x, dict):
+            if "node" in x:
+                nodes.add(x["node"])
+            walk.extend(x.values())
+        elif isinstance(x, list):
+            walk.extend(x)
+    for n in ("table", "row", "face", "edge", "procedure", "do", "move_one", "comprehension"):
+        expect(n in nodes, "the sketch has no `%s` node" % n)
+    steps = ast["turn"]["steps"]
+    expect(any(s["when"] for s in steps) and any(s["repeat"] for s in steps) and any(s["otherwise"] for s in steps),
+           "the sketch does not use `when:`, `repeat:` and `otherwise:`")
+    expect(any(t["on"]["event"] == "turn_end" for t in ast["triggers"]), "the sketch has no `turn_end` trigger")
+    callees = set()
+
+    def f(e):
+        if e["node"] in ("call", "comprehension"):
+            callees.add(e["callee"])
+        if e["node"] == "move" and e["pattern"] is not None:
+            callees.add("pattern")
+        if e["node"] == "comprehension" and e["filter"] is not None:
+            callees.add("filter")
+    from rsm_validate import walk_expr
+    walk_expr(ast, f)
+    for c in ("at", "parallel", "connected", "longest_trail", "track_points", "pattern", "filter", "count"):
+        expect(c in callees, "the sketch does not use `%s`" % c)
+
+
+@check
+def sketch_passes_the_static_checks_of_17_3():
+    errors = validate(parse(SKETCH))
+    expect(not errors, "sketch of section 17.2: %s" % errors)
+    kinds = zone_kinds(parse(SKETCH))
+    expect(kinds["hand"] == {"train_card"} and kinds["tickets"] == {"ticket"},
+           "kinds of the sketch: %s" % kinds)
+
+
+@check
 def examples_are_in_canonical_layout():
-    for name, data in (("nim.rsm", NIM), ("war.rsm", WAR)):
+    for name, data in (("nim.rsm", NIM), ("war.rsm", WAR), ("sketch of 17.2", SKETCH)):
         problems = layout_problems(data.decode()) + spacing_problems(data)
         expect(not problems, "%s: %s" % (name, "; ".join(problems)))
 
@@ -375,6 +459,40 @@ def validator_detects_mutations():
         ("E2006", nim.replace("zone taken {", "zone take {").replace("to taken", "to take")),
         ("E2012", nim.replace("count(supply) == 0", "count(supply) == 0 and actor == actor")),
     ]
+    # US-207 D-6: the new checks of section 14.1, on the sketch.
+    sk = SKETCH.decode()
+    cases += [
+        ("E2015", sk.replace("move 1 train_card(face) from market", "move 1 train_card from market")),
+        ("E2040", sk.replace("move 1 train_card(face) from market", "move 1 market(face) from market")),
+        ("E2009", sk.replace("count(market, train_card(face)) > 0", "count(market, ticket(face)) > 0")),
+        ("E2041", sk.replace("    do restock_deck\n    if count(train_deck) > 0 {\n      move 1 from train_deck to hand(p)",
+                             "    do restock_deck\n    do draw_card(p)\n    if count(train_deck) > 0 {\n      move 1 from train_deck to hand(p)")),
+        ("E2021", sk.replace("      trains_left(actor) -= route.length\n    }", "      trains_left(actor) -= route.length\n      do refill_market\n    }")),
+        ("E2021", sk.replace("        trail_bonus(p) = 1\n", "        trail_bonus(p) = 1\n        do refill_market\n")),
+        ("E2012", sk.replace("      move 1 from train_deck to hand(p)", "      move 1 from train_deck to hand(actor)")),
+        ("E2042", sk.replace("    2: 3\n    3: 5\n", "    3: 5\n    2: 3\n")),
+        ("E2042", sk.replace("    4: 8\n", "")),
+        ("E2043", sk.replace("    2: 3\n", "    2, 2: 3\n")),
+        ("E2043", sk.replace("ashford, dunmore, 9", "ashford, dunmore")),
+        ("E2043", sk.replace("corrin_dunmore: corrin, dunmore, 4, gray", "corrin_dunmore: corrin, dunmore, 4")),
+        ("E2044", sk.replace("corrin, dunmore, 5", "ashford, bramble, 3")),
+        ("E2045", sk.replace("edge track(length: int 1 to 4, color: color)", "edge track(a: int 1 to 4, color: color)")),
+        ("E2046", sk.replace("move at(pending(actor), 3) to tickets(actor)", "move route to tickets(actor)")),
+        ("E2047", sk.replace("    when: drawn in 1 to cards_per_draw - 1\n", "")),
+        ("E2004", sk.replace("otherwise: pass", "otherwise: wait")),
+        ("E2024", sk.replace("otherwise: pass", "otherwise: draw_tickets")),
+        ("E2018", sk.replace("    otherwise: pass\n", "")),
+        ("E2017", sk.replace("move at(pending(actor), 3) to tickets(actor)", "move at(pending(actor), 3) to discard")
+         .replace("move at(pending(actor), 2) to tickets(actor)", "move at(pending(actor), 2) to discard")
+         .replace("move at(pending(actor), 1) to tickets(actor)", "move at(pending(actor), 1) to discard")),
+        ("E2006", sk.replace("counter drawn:", "counter connected:").replace("drawn", "connected")),
+        ("E2002", sk.replace("do refill_market\n  deal", "do refill_market_now\n  deal")),
+        ("E2013", sk.replace("table track_points(length: int 1 to 4)", "table track_points(length: int 1 to market_size)")),
+        ("E2009", sk.replace("connected(t.a, t.b, r for r in track if", "connected(t.a, t.b, seat(p) for r in track if")),
+        ("E2009", sk.replace("if count(market, train_card(locomotive)) >= 3 {", "if count(r for r in track) >= 3 {")),
+        ("E2046", sk.replace("    for p in players {\n      if trail_length(p) > 0",
+                             "    for p in players {\n      move p to tickets(p)\n      if trail_length(p) > 0")),
+    ]
     for code, text in cases:
         codes = [c for c, _ in validate(parse(text.encode()))]
         expect(code in codes, "mutation for %s not detected, got %s" % (code, codes))
@@ -391,7 +509,8 @@ MANIFEST = {
     ("### 3.5", '@assume A1 "A player may not pass. The rules never mention passing."'): "annotation",
     ("### 3.5", "/// Take 1 to max_take stones from one heap."): "truncated_action",
     ("### 3.7", "dsl game params players components board zones setup turn actions"): "words",
-    ("### 3.7", "player actor turns seats"): "words",
+    ("### 3.7", "player actor turns"): "words",
+    ("### 3.7", "seats public owner hidden win lose draw by_score emptied turn_end"): "words",
     ("### 3.9", "{ } ( ) , : . = += -= == != < <= > >= + - * / @"): "words",
     ("### 7.1", "/// Nim, normal play. Stones lie in three heaps. On your turn, take"): "section",
     ("### 7.2", "params {"): "section",
@@ -399,6 +518,9 @@ MANIFEST = {
     ("#### Enums", "/// The four suits."): "components_items",
     ("#### Tokens", "/// A plain stone. All stones are identical."): "components_items",
     ("#### Counters", "/// Points of each player."): "components_items",
+    ("#### Cards with listed faces", "/// A ticket scores its points if its owner connects its two towns."): "components_items",
+    ("#### Cards with listed faces", "/// Eight cards of each color, ten locomotives, no gray cards."): "components_items",
+    ("#### Tables", "/// Points for claiming a track of each length."): "components_items",
     ("#### Graphs", "board {"): "section",
     ("#### Grids", "board {"): "section",
     ("### 7.6", "zones {"): "section",
@@ -410,8 +532,13 @@ MANIFEST = {
     ("### 7.12", "scoring {"): "section",
     ("### 7.13", "invariants {"): "section",
     ("### 7.14", "goals {"): "section",
+    ("### 7.15", "procedures {"): "section",
+    ("### 8.7", "connected(t.a, t.b, r for r in track if claimed_by(r) == seat(p))"): "expressions",
     ("### 8.2", "floor_div(a, b): q = a / b; r = a % b; if r != 0 and (r < 0) != (b < 0) then q = q - 1; return q"): "pseudocode",
     ("### 9.1", "move amount from heap(which) to taken"): "statements",
+    ("### 9.1", "move route.length - locomotives train_card(face) from hand(actor) to discard"): "statements",
+    ("### 9.8", "move at(pending(actor), 3) to tickets(actor)"): "statements",
+    ("### 9.9", "do refill_market"): "statements",
     ("### 9.2", "deal all from box to pile"): "statements",
     ("### 9.4", "let mine = top(battle(actor)).rank"): "statements",
     ("### 9.5", "score(actor) += 3"): "statements",
@@ -420,18 +547,20 @@ MANIFEST = {
     ("### 11.1", "splitmix64_next(s):"): "pseudocode",
     ("### 11.3", "uniform(k):"): "pseudocode",
     ("### 11.4", "for i from n - 1 down to 1:"): "pseudocode",
+    ("### 17.2", "dsl 0"): "file",
 }
 
 SECTION_OF_ITEM = [
     (r"game\b", "game"), (r"param\b", "params"), (r"count:", "players"),
-    (r"(enum|token|card|counter)\b", "components"), (r"(graph|grid)\b", "board"),
+    (r"(enum|table|token|card|counter)\b", "components"), (r"(graph|grid)\b", "board"),
     (r"zone\b", "zones"), (r"(order:|step\b)", "turn"), (r"action\b", "actions"),
+    (r"procedure\b", "procedures"),
     (r"trigger\b", "triggers"), (r"condition\b", "end"), (r"(final\b|rank_by:)", "scoring"),
     (r"invariant\b", "invariants"), (r"goal\b", "goals"),
-    (r"(move|deal|shuffle|let|if|for)\b", "setup"),
+    (r"(move|deal|shuffle|let|if|for|do)\b", "setup"),
 ]
 ORDER = ["game", "params", "players", "components", "board", "zones", "setup", "turn",
-         "actions", "triggers", "end", "scoring", "invariants", "goals"]
+         "actions", "procedures", "triggers", "end", "scoring", "invariants", "goals"]
 
 
 def assemble_cheat_sheet(body):
@@ -487,6 +616,9 @@ def wrap(kind, body):
         return "dsl 0\n\ncomponents {\n" + indent(body) + "}\n"
     if kind == "statements":
         return "dsl 0\n\nsetup {\n" + indent(body) + "}\n"
+    if kind == "expressions":
+        lines = [l for l in body.split("\n") if l.strip()]
+        return "dsl 0\n\ninvariants {\n" + "".join("  invariant e%d: %s\n" % (i, l) for i, l in enumerate(lines)) + "}\n"
     if kind == "truncated_action":
         return "dsl 0\n\nactions {\n" + indent(body + "  effect {\n    shuffle deck\n  }\n}\n") + "}\n"
     raise KeyError(kind)
@@ -547,7 +679,7 @@ def parser_and_grammar_agree_on_mutated_examples():
                     "E1025", "E1026", "E1027", "E1028", "E1029", "E1031", "E1033", "E1034", "E1035", "E1036"}
     rng = rules_stream(77)
     bad = []
-    for name, data in (("nim", NIM), ("war", WAR)):
+    for name, data in (("nim", NIM), ("war", WAR), ("sketch", SKETCH)):
         base_tokens, _ = lex(data)
         for _ in range(300):
             toks = list(base_tokens)
@@ -690,8 +822,9 @@ def section_references_exist():
     refs = []
     for m in re.finditer(r"\bsections? (\d+(?:\.\d+)*(?:(?:, | and | or )\d+(?:\.\d+)*)*)", SPEC):
         refs.extend(re.split(r", | and | or ", m.group(1)))
-    for m in re.finditer(r"^\| [^|]* \| ((?:\d+\.\d+(?:, )?)+) \|$", section("17.1"), flags=re.M):
-        refs.extend(m.group(1).split(", "))
+    for sec in ("17.1", "17.3", "18.1"):
+        for m in re.finditer(r"^\| [^|]* \| ((?:\d+(?:\.\d+)?(?:, )?)+) \|$", section(sec), flags=re.M):
+            refs.extend(m.group(1).split(", "))
     bad = sorted({r.rstrip(".") for r in refs} - numbers)
     expect(not bad, "references to sections that do not exist: %s" % bad)
 
@@ -977,6 +1110,161 @@ def random_playouts_have_no_rule_errors():
         raise Fail("3 players accepted")
     except RuleError as e:
         expect(e.code == "E2037", "3 players gives %s" % e.code)
+
+
+# ---------------------------------------------------------------------------
+# 10a. US-207: graph functions, the needs of Ticket to Ride, version 0.
+# ---------------------------------------------------------------------------
+
+def graph_of_7_5():
+    """Edges of the board fragment with edge fields in section 7.5."""
+    body = [b for h, l, b, _ in code_blocks() if h.startswith("#### Graphs") and "edge track(" in b][0]
+    board = parse(("dsl 0\n\n" + body).encode())["board"][0]
+    track = [t for t in board["edges"] if t["name"] == "track"][0]
+    nodes = board["nodes"][0]["values"]
+    return nodes, [(e["name"], e["a"], e["b"], e["values"][0]["value"]) for e in track["edges"]]
+
+
+def connected_by(edges, x, y):
+    # Written from section 8.7: a path in the subgraph, or x == y.
+    reach, todo = {x}, [x]
+    while todo:
+        v = todo.pop()
+        for _, a, b, _ in edges:
+            for u, w in ((a, b), (b, a)):
+                if u == v and w not in reach:
+                    reach.add(w)
+                    todo.append(w)
+    return y in reach
+
+
+def longest_trail_of(edges):
+    # Section 8.7: the largest weight of a sequence of pairwise different
+    # edges, each joining the end of the previous one. Brute force over
+    # every order of every subset, so that it does not share an algorithm
+    # with the depth-first search that implementations will use.
+    from itertools import permutations
+    best = 0
+    for k in range(1, len(edges) + 1):
+        for seq in permutations(edges, k):
+            for start in (seq[0][1], seq[0][2]):
+                v, ok = start, True
+                for _, a, b, _ in seq:
+                    if v == a:
+                        v = b
+                    elif v == b:
+                        v = a
+                    else:
+                        ok = False
+                        break
+                if ok:
+                    best = max(best, sum(e[3] for e in seq))
+    return best
+
+
+@check
+def graph_function_examples_of_8_7():
+    # US-207 D-1 D-3: the table of section 8.7 on the board of section 7.5.
+    nodes, edges = graph_of_7_5()
+    by_name = {e[0]: e for e in edges}
+    rows = re.findall(r"^\| (none|`[a-z_0-9`, ]+`|all four) \| `(true|false)` \| (\d+) \|$", section("8.7"), flags=re.M)
+    expect(len(rows) == 5, "8.7 example table has %d rows" % len(rows))
+    for claimed, conn, longest in rows:
+        if claimed == "none":
+            sub = []
+        elif claimed == "all four":
+            sub = list(edges)
+        else:
+            sub = [by_name[n] for n in re.findall(r"`([a-z_0-9]+)`", claimed)]
+        got = (connected_by(sub, "ashford", "corrin"), longest_trail_of(sub))
+        expect(got == (conn == "true", int(longest)), "8.7 row %s: spec %s %s, computed %s" % (claimed, conn, longest, got))
+    expect(connected_by([], "dunmore", "dunmore"), "connected(x, x, ...) is true (8.7)")
+    expect(len(nodes) == 4 and len(edges) == 4, "7.5 board: %s %s" % (nodes, edges))
+
+
+def contract_needs():
+    """Numbers and blocking needs of part 4 of the shared rules description."""
+    text = read(TTR_PATH)
+    part = text.split("\n## 4. ", 1)[1].split("\n## 5. ", 1)[0]
+    numbers = [int(n) for n in re.findall(r"^\| (\d+) \| \*\*", part, flags=re.M)]
+    m = re.search(r"Pkt ([\d, ]+) i (\d+) są blokujące", part)
+    blocking = [int(x) for x in m.group(1).split(", ")] + [int(m.group(2))]
+    m = re.search(r"część \(([\d, ]+)\) jest tak uciążliwa", part)
+    awkward = [int(x) for x in m.group(1).split(", ")]
+    return numbers, blocking, awkward
+
+
+@check
+def section_18_1_answers_every_need_of_ticket_to_ride():
+    # US-207 D-11: every point of part 4 of docs/games/ticket-to-ride.md has
+    # a construct or an explicit decision in section 18.1; the blocking and
+    # awkward ones get a construct, not a decision to keep a workaround.
+    if not os.path.exists(TTR_PATH):
+        return  # the private corpus is not part of every checkout (US-206)
+    numbers, blocking, awkward = contract_needs()
+    expect(numbers == list(range(1, 23)), "part 4 lists %s" % numbers)
+    rows = {int(n): (what, how, refs) for n, what, how, refs in
+            re.findall(r"^\| (\d+) \| ([^|]+) \| ([^|]+) \| ([^|]+) \|$", section("18.1"), flags=re.M)}
+    expect(sorted(rows) == numbers, "18.1 answers %s, part 4 has %s" % (sorted(rows), numbers))
+    for n in blocking + awkward:
+        expect(not rows[n][1].strip().startswith("Decision"), "need %d is blocking or awkward but 18.1 only decides" % n)
+    for n, (_, how, refs) in rows.items():
+        expect(how.strip(), "need %d has no answer" % n)
+        expect(refs.strip(), "need %d has no section" % n)
+
+
+@check
+def version_0_still_reads_nim_and_war_the_same():
+    # US-207 D-9 N-1 (section 19): no corpus file uses a new reserved word,
+    # and the AST of Nim and War gains only the empty fields of section 13.4.
+    new_reserved = {"table", "faces", "procedure", "procedures", "do", "at", "parallel", "connected", "longest_trail"}
+    expect(new_reserved <= KEYWORDS | PREDECLARED, "section 19 names words that are not reserved")
+    for name, data in (("nim", NIM), ("war", WAR)):
+        words = {t.text for t in lex(data)[0] if t.kind in ("IDENT", "KW")}
+        names = {n for n, _ in global_names(parse(data))}
+        expect(not (names & new_reserved), "%s declares %s" % (name, names & new_reserved))
+        expect(not (words & {"table", "faces", "procedure", "procedures", "do"}), "%s uses a new keyword" % name)
+        ast = parse(data)
+        expect(ast["procedures"] == [], "%s: procedures" % name)
+        for st in ast["turn"]["steps"]:
+            expect(st["when"] is None and st["repeat"] is False and st["otherwise"] is None, "%s: step %s" % (name, st))
+
+        def f(e):
+            if e["node"] == "move":
+                expect(e["pattern"] is None, "%s: move with a pattern" % name)
+            if e["node"] == "comprehension":
+                expect(e["args"] == [] and e["filter"] is None, "%s: comprehension" % name)
+        from rsm_validate import walk_expr
+        walk_expr(ast, f)
+
+
+@check
+def comprehension_with_arguments_has_the_shape_of_13_4():
+    # US-207 D-5: the AST example of section 13.4.
+    text = spec_cases.base(when="connected(t.a, t.b, r for r in track if c)")
+    when = parse(text.encode())["end"][0]["when"]
+    when = strip_trivia(when)
+    want = {"node": "comprehension", "callee": "connected",
+            "args": [{"node": "attr", "object": {"node": "name", "name": "t"}, "attr": "a"},
+                     {"node": "attr", "object": {"node": "name", "name": "t"}, "attr": "b"}],
+            "body": {"node": "name", "name": "r"}, "var": "r", "over": {"node": "name", "name": "track"},
+            "filter": {"node": "name", "name": "c"}}
+    expect(when == want, "13.4 comprehension: %s" % json.dumps(when))
+    expect(list(when) == ["node", "callee", "args", "body", "var", "over", "filter"], "13.3 field order %s" % list(when))
+    sec = section("13.4")
+    for node in ("table", "procedure", "face", "row", "edge", "move_one", "do"):
+        expect(("| `%s` |" % node) in sec, "13.4 does not define `%s`" % node)
+
+
+@check
+def engine_refuses_what_it_does_not_implement():
+    # US-207: the mini engine runs Nim and War only; it must not silently run
+    # the new constructs with v0 semantics.
+    try:
+        Engine(parse(SKETCH))
+        raise Fail("the mini engine accepted the sketch of section 17.2")
+    except NotImplementedError:
+        pass
 
 
 # ---------------------------------------------------------------------------
