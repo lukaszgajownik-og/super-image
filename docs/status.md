@@ -9,10 +9,10 @@ Aktualizuje orkiestrator po każdym merge'u. Statusy: `todo`, `w toku`, `review`
 | US-003 | CI na trzech systemach i WASM | M0 Szkielet | zrobione | m0-skeleton | APPROVE, PASS, 0 rund; CI zielone na Linux, macOS, Windows |
 | US-004 | Pusty CLI | M0 Szkielet | zrobione | m0-skeleton | 1 runda poprawek (6 błędów testera), APPROVE, UX ACCEPT |
 | US-005 | CLAUDE.md i zasady pracy agentów | M0 Szkielet | zrobione | m0-skeleton | APPROVE, PASS, 0 rund |
-| US-101 | Specyfikacja DSL v0 | M1 DSL i silnik | review | us-101 | Review CHANGES (1 blocker, 3 major), UX CHANGES, testy w toku |
-| US-102 | Parser i AST w JSON | M1 DSL i silnik | todo | | |
+| US-101 | Specyfikacja DSL v0 | M1 DSL i silnik | zrobione | m1-dsl-engine | 1 runda poprawek (1 blocker, 3 major), potwierdzone przez review, testy i UX |
+| US-102 | Parser i AST w JSON | M1 DSL i silnik | w toku | us-102 | Implementer |
 | US-103 | Formatter | M1 DSL i silnik | todo | | |
-| US-104 | Walidacja statyczna i komunikaty błędów | M1 DSL i silnik | todo | | |
+| US-104 | Walidacja statyczna i komunikaty błędów | M1 DSL i silnik | w toku | ux-us-104 | Brief UX |
 | US-105 | Parametry nazwane | M1 DSL i silnik | todo | | |
 | US-106 | API maszyny stanów | M1 DSL i silnik | todo | | |
 | US-107 | Determinizm i losowość z ziarnem | M1 DSL i silnik | todo | | |
@@ -21,7 +21,7 @@ Aktualizuje orkiestrator po każdym merge'u. Statusy: `todo`, `w toku`, `review`
 | US-110 | Tanie kopiowanie stanu | M1 DSL i silnik | todo | | |
 | US-111 | Błędy zasad bez paniki | M1 DSL i silnik | todo | | |
 | US-112 | Nim i Wojna w DSL | M1 DSL i silnik | todo | | |
-| US-201 | Wsiąść do Pociągu w DSL | M2 Wsiąść do Pociągu | todo | | |
+| US-201 | Wsiąść do Pociągu w DSL | M2 Wsiąść do Pociągu | todo | ttr-rules | Przygotowanie: wspólny opis zasad w toku |
 | US-202 | Implementacja referencyjna | M2 Wsiąść do Pociągu | todo | | |
 | US-203 | Test różnicowy | M2 Wsiąść do Pociągu | todo | | |
 | US-204 | Powtórki wzorcowe | M2 Wsiąść do Pociągu | todo | | |
