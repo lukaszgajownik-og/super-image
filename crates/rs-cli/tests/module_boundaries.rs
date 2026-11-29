@@ -31,7 +31,10 @@ const STORY_FORBIDDEN: [&str; 4] = ["rs-cli", "rs-report", "rs-translate", "rs-s
 // The checker.
 // ---------------------------------------------------------------------------
 
-/// The resolved dependency graph, restricted to normal and build edges.
+/// The dependency graph, restricted to normal and build edges: the resolved
+/// graph plus every workspace crate a member declares. Cargo drops a
+/// dependency on a crate without a lib target (rs-cli) from `resolve` with
+/// only a warning, but the manifest still says the core depends on it.
 struct Graph {
     name: BTreeMap<String, String>,
     members: BTreeSet<String>,
@@ -77,7 +80,7 @@ impl Graph {
         let resolve = metadata
             .get("resolve")
             .expect("cargo metadata was run without --no-deps");
-        let edges = array_field(resolve, "nodes")
+        let mut edges: BTreeMap<String, BTreeSet<String>> = array_field(resolve, "nodes")
             .iter()
             .map(|node| {
                 let deps = array_field(node, "deps")
@@ -88,11 +91,41 @@ impl Graph {
                 (str_field(node, "id").to_owned(), deps)
             })
             .collect();
-        Self {
+        let mut graph = Self {
             name,
             members,
-            edges,
+            edges: BTreeMap::new(),
+        };
+        for (from, to) in graph.declared_member_edges(metadata) {
+            edges.entry(from).or_default().insert(to);
         }
+        graph.edges = edges;
+        graph
+    }
+
+    /// (member, member) pairs from the declared, non-dev dependencies of
+    /// every workspace member on another workspace member.
+    fn declared_member_edges(&self, metadata: &Value) -> Vec<(String, String)> {
+        let mut pairs = Vec::new();
+        for package in array_field(metadata, "packages") {
+            let from = str_field(package, "id");
+            if !self.members.contains(from) {
+                continue;
+            }
+            let declared = package
+                .get("dependencies")
+                .and_then(Value::as_array)
+                .map_or(&[][..], Vec::as_slice);
+            for dep in declared {
+                if dep.get("kind").and_then(Value::as_str) == Some("dev") {
+                    continue;
+                }
+                if let Some(to) = self.member_id(str_field(dep, "name")) {
+                    pairs.push((from.to_owned(), to.clone()));
+                }
+            }
+        }
+        pairs
     }
 
     fn name<'a>(&'a self, id: &'a str) -> &'a str {
@@ -443,6 +476,33 @@ fn checker_rejects_build_dependency() {
     assert_violation(&found, "core crate `rs-dsl` must not depend on `rs-sim`");
 }
 
+// US-002 N-4: a dependency Cargo leaves out of `resolve` (rs-cli has no lib
+// target) still counts, through the declared dependencies of the manifest.
+#[test]
+fn checker_rejects_declared_dependency_missing_from_resolve() {
+    for (core, kind) in [("rs-dsl", Value::Null), ("rs-bots", json!("build"))] {
+        let mut m = fake_metadata(&with_base(&[]));
+        let packages = m["packages"].as_array_mut().expect("packages");
+        let package = packages
+            .iter_mut()
+            .find(|p| p["name"] == core)
+            .expect("core package");
+        package["dependencies"] = json!([
+            { "name": "rs-cli", "kind": kind, "source": null },
+            { "name": "rs-report", "kind": "dev", "source": null },
+        ]);
+        let found = violations(&m, &story_boundaries(&[]));
+        assert_violation(
+            &found,
+            &format!("{core} -> rs-cli: core crate `{core}` must not depend on `rs-cli` (N-4)"),
+        );
+        assert!(
+            found.iter().all(|v| !v.contains("rs-report")),
+            "dev-dependency reported: {found:#?}"
+        );
+    }
+}
+
 // US-002 N-4: dev-dependencies are not restricted.
 #[test]
 fn checker_ignores_dev_dependencies() {
@@ -528,7 +588,9 @@ fn config_check_rejects_unclassified_and_stale_entries() {
 // ---------------------------------------------------------------------------
 
 fn add_dependency(manifest: &std::path::Path, table: &str, line: &str) {
-    let text = common::read(manifest);
+    // Normalise line endings: a checkout with CRLF must not get a second
+    // `[dependencies]` table.
+    let text = common::read(manifest).replace("\r\n", "\n");
     let header = format!("[{table}]\n");
     let text = if text.contains(&header) {
         text.replacen(&header, &format!("{header}{line}\n"), 1)
@@ -563,6 +625,12 @@ fn check_fails_on_a_workspace_with_bad_core_dependencies() {
         "build-dependencies",
         r#"rs-translate = { path = "../rs-translate" }"#,
     );
+    // rs-cli has no lib target: Cargo drops it from `resolve`.
+    add_dependency(
+        &manifest("rs-engine"),
+        "dependencies",
+        r#"rs-cli = { path = "../rs-cli" }"#,
+    );
     // Already in Cargo.lock as a dev-dependency of rs-cli, so this resolves
     // offline.
     add_dependency(
@@ -578,6 +646,7 @@ fn check_fails_on_a_workspace_with_bad_core_dependencies() {
         "rs-bots -> rs-goals -> rs-report: core crate `rs-bots` must not depend on `rs-report` (N-4)",
         "rs-bots -> rs-goals: core crate `rs-bots` may depend only",
         "rs-dsl -> rs-translate: core crate `rs-dsl` must not depend on `rs-translate` (N-4)",
+        "rs-engine -> rs-cli: core crate `rs-engine` must not depend on `rs-cli` (N-4)",
         "rs-engine -> serde_json: external crate `serde_json` is not in",
     ] {
         assert_violation(&found, needle);

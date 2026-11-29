@@ -11,7 +11,11 @@
 # network, threads, child processes, clocks, environment or stdio. The host
 # (CLI, simulator, later the web front-end) does that and passes data in.
 #
-# Clippy cannot ban a whole module, so the list names functions and types.
+# Clippy cannot ban a whole module, so the list names functions and types,
+# deprecated ones included. Entries under `std::os::<platform>` exist only on
+# that platform, so they carry `allow-invalid = true`: without it Clippy warns
+# on the other systems of the CI matrix that the path does not resolve. Each
+# platform still checks its own entries.
 # The lib.rs of each core crate makes the three lints `forbid` outside tests.
 
 disallowed-methods = [
@@ -32,8 +36,16 @@ disallowed-methods = [
     { path = "std::fs::remove_file", reason = "N-3: the core does not touch files" },
     { path = "std::fs::rename", reason = "N-3: the core does not touch files" },
     { path = "std::fs::set_permissions", reason = "N-3: the core does not touch files" },
+    { path = "std::fs::soft_link", reason = "N-3: the core does not touch files" },
     { path = "std::fs::symlink_metadata", reason = "N-3: the core does not touch files" },
     { path = "std::fs::write", reason = "N-3: the core does not touch files" },
+    { path = "std::os::unix::fs::chown", reason = "N-3: the core does not touch files", allow-invalid = true },
+    { path = "std::os::unix::fs::chroot", reason = "N-3: the core does not touch files", allow-invalid = true },
+    { path = "std::os::unix::fs::fchown", reason = "N-3: the core does not touch files", allow-invalid = true },
+    { path = "std::os::unix::fs::lchown", reason = "N-3: the core does not touch files", allow-invalid = true },
+    { path = "std::os::unix::fs::symlink", reason = "N-3: the core does not touch files", allow-invalid = true },
+    { path = "std::os::windows::fs::symlink_dir", reason = "N-3: the core does not touch files", allow-invalid = true },
+    { path = "std::os::windows::fs::symlink_file", reason = "N-3: the core does not touch files", allow-invalid = true },
     # Network (name resolution).
     { path = "std::net::ToSocketAddrs::to_socket_addrs", reason = "N-3: the core does not use the network" },
     # Threads.
@@ -41,19 +53,22 @@ disallowed-methods = [
     { path = "std::thread::current", reason = "N-3: the core does not use threads" },
     { path = "std::thread::park", reason = "N-3: the core does not use threads" },
     { path = "std::thread::park_timeout", reason = "N-3: the core does not use threads" },
+    { path = "std::thread::park_timeout_ms", reason = "N-3: the core does not use threads" },
     { path = "std::thread::scope", reason = "N-3: the core does not use threads" },
     { path = "std::thread::sleep", reason = "N-3: the core does not use threads" },
+    { path = "std::thread::sleep_ms", reason = "N-3: the core does not use threads" },
     { path = "std::thread::spawn", reason = "N-3: the core does not use threads" },
     { path = "std::thread::yield_now", reason = "N-3: the core does not use threads" },
     # Processes.
     { path = "std::process::abort", reason = "N-3 N-8: the core returns errors, it does not end the process" },
     { path = "std::process::exit", reason = "N-3 N-8: the core returns errors, it does not end the process" },
     { path = "std::process::id", reason = "N-3: the core does not use processes" },
+    { path = "std::os::unix::process::parent_id", reason = "N-3: the core does not use processes", allow-invalid = true },
     # Clocks.
-    { path = "std::time::Instant::now", reason = "N-1 N-3: no clock in the core, take an explicit budget instead" },
-    { path = "std::time::Instant::elapsed", reason = "N-1 N-3: no clock in the core, take an explicit budget instead" },
-    { path = "std::time::SystemTime::now", reason = "N-1 N-3: no clock in the core" },
-    { path = "std::time::SystemTime::elapsed", reason = "N-1 N-3: no clock in the core" },
+    { path = "std::time::Instant::now", reason = "N-1 N-3: no clock in the core; a time budget is the host's job (rs-sim or the CLI measures time and stops calling the core, or passes an iteration budget), do not relax this ban" },
+    { path = "std::time::Instant::elapsed", reason = "N-1 N-3: no clock in the core; a time budget is the host's job (rs-sim or the CLI measures time and stops calling the core, or passes an iteration budget), do not relax this ban" },
+    { path = "std::time::SystemTime::now", reason = "N-1 N-3: no clock in the core; a time budget is the host's job (rs-sim or the CLI measures time and stops calling the core, or passes an iteration budget), do not relax this ban" },
+    { path = "std::time::SystemTime::elapsed", reason = "N-1 N-3: no clock in the core; a time budget is the host's job (rs-sim or the CLI measures time and stops calling the core, or passes an iteration budget), do not relax this ban" },
     # Host environment.
     { path = "std::env::args", reason = "N-1 N-3: the host passes configuration in" },
     { path = "std::env::args_os", reason = "N-1 N-3: the host passes configuration in" },
@@ -88,6 +103,9 @@ disallowed-types = [
     { path = "std::net::TcpListener", reason = "N-3: the core does not use the network" },
     { path = "std::net::TcpStream", reason = "N-3: the core does not use the network" },
     { path = "std::net::UdpSocket", reason = "N-3: the core does not use the network" },
+    { path = "std::os::unix::net::UnixDatagram", reason = "N-3: the core does not use sockets", allow-invalid = true },
+    { path = "std::os::unix::net::UnixListener", reason = "N-3: the core does not use sockets", allow-invalid = true },
+    { path = "std::os::unix::net::UnixStream", reason = "N-3: the core does not use sockets", allow-invalid = true },
     # Threads.
     { path = "std::thread::Builder", reason = "N-3: the core does not use threads" },
     { path = "std::thread::JoinHandle", reason = "N-3: the core does not use threads" },
@@ -106,8 +124,8 @@ disallowed-types = [
     { path = "std::process::Output", reason = "N-3: the core does not use processes" },
     { path = "std::process::Stdio", reason = "N-3: the core does not use processes" },
     # Clocks.
-    { path = "std::time::Instant", reason = "N-1 N-3: no clock in the core, take an explicit budget instead" },
-    { path = "std::time::SystemTime", reason = "N-1 N-3: no clock in the core" },
+    { path = "std::time::Instant", reason = "N-1 N-3: no clock in the core; a time budget is the host's job (rs-sim or the CLI measures time and stops calling the core, or passes an iteration budget), do not relax this ban" },
+    { path = "std::time::SystemTime", reason = "N-1 N-3: no clock in the core; a time budget is the host's job (rs-sim or the CLI measures time and stops calling the core, or passes an iteration budget), do not relax this ban" },
     # Standard streams.
     { path = "std::io::Stderr", reason = "N-3: the core returns data, the host does the I/O" },
     { path = "std::io::Stdin", reason = "N-3: the core returns data, the host does the I/O" },

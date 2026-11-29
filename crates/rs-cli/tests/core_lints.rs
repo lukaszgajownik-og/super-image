@@ -281,7 +281,7 @@ fn clippy_toml(name: &str) -> Option<String> {
 }
 
 /// Paths that must be banned: one or more per area named by N-3.
-const MUST_BAN: [&str; 18] = [
+const MUST_BAN: [&str; 30] = [
     "std::fs::read_to_string",
     "std::fs::write",
     "std::fs::File",
@@ -300,6 +300,20 @@ const MUST_BAN: [&str; 18] = [
     "std::time::Instant",
     "std::time::Instant::now",
     "std::time::SystemTime::now",
+    // Deprecated, but still in std on every platform.
+    "std::fs::soft_link",
+    "std::thread::sleep_ms",
+    "std::thread::park_timeout_ms",
+    // Platform-specific modules.
+    "std::os::unix::fs::symlink",
+    "std::os::unix::fs::chown",
+    "std::os::unix::fs::chroot",
+    "std::os::unix::net::UnixStream",
+    "std::os::unix::net::UnixListener",
+    "std::os::unix::net::UnixDatagram",
+    "std::os::unix::process::parent_id",
+    "std::os::windows::fs::symlink_file",
+    "std::os::windows::fs::symlink_dir",
 ];
 
 // US-002 N-3: every core crate has the same clippy.toml with the bans.
@@ -326,6 +340,34 @@ fn every_core_crate_has_the_same_clippy_toml_with_the_n3_bans() {
     }
 }
 
+// US-002 N-3: `allow-invalid` silences Clippy's check that a path exists, so
+// it is used only where a path cannot exist everywhere: `std::os::<platform>`.
+#[test]
+fn allow_invalid_is_used_only_for_platform_specific_paths() {
+    let core = boundaries().core;
+    let reference_crate = core.first().expect("at least one core crate");
+    let toml = clippy_toml(reference_crate).expect("clippy.toml");
+    let misuse: Vec<&str> = toml
+        .lines()
+        .filter(|l| {
+            !l.trim_start().starts_with('#')
+                && l.contains("allow-invalid")
+                && !l.contains("path = \"std::os::")
+        })
+        .collect();
+    assert!(
+        misuse.is_empty(),
+        "crates/{reference_crate}/clippy.toml: `allow-invalid` outside std::os:\n  {}",
+        misuse.join("\n  ")
+    );
+}
+
+/// One target directory for all scratch copies, so that what the core
+/// depends on is built once.
+fn scratch_target() -> std::path::PathBuf {
+    std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("us002-target")
+}
+
 /// A scratch copy of the core with `probe` appended to `name`'s lib.rs.
 fn scratch_core_with(tag: &str, name: &str, probe: &str) -> std::path::PathBuf {
     let scratch = scratch_workspace(&format!("{tag}-{name}"), &boundaries().core);
@@ -342,7 +384,7 @@ fn clippy_in(scratch: &Path, name: &str) -> std::process::Output {
     run(cargo()
         .current_dir(scratch)
         .args(["clippy", "--offline", "-p", name])
-        .env("CARGO_TARGET_DIR", scratch.join("target")))
+        .env("CARGO_TARGET_DIR", scratch_target()))
 }
 
 const N3_PROBE: &str = r#"
@@ -441,11 +483,40 @@ pub fn us002_probe(s: &str) -> Option<usize> {
         let out = run(cargo()
             .current_dir(&scratch)
             .args(["clippy", "--offline", "-p", &name, "--", "-D", "warnings"])
-            .env("CARGO_TARGET_DIR", scratch.join("target")));
+            .env("CARGO_TARGET_DIR", scratch_target()));
         assert!(
             out.status.success(),
             "{name}: pure code rejected\n{}",
             log(&out)
         );
+    }
+}
+
+// US-002 N-3: the Windows-only entries of clippy.toml resolve and fire on
+// Windows (on the other systems they carry `allow-invalid`). Runs in the
+// Windows job of CI.
+#[cfg(windows)]
+#[test]
+fn core_crates_reject_windows_specific_file_functions() {
+    const WINDOWS_PROBE: &str = r#"
+pub fn us002_probe() -> bool {
+    std::os::windows::fs::symlink_file("a", "b").is_ok()
+        && std::os::windows::fs::symlink_dir("c", "d").is_ok()
+}
+"#;
+    for name in boundaries().core {
+        let scratch = scratch_core_with("n3-windows", &name, WINDOWS_PROBE);
+        let out = clippy_in(&scratch, &name);
+        let text = log(&out);
+        assert!(
+            !out.status.success(),
+            "{name}: clippy accepted symlinks\n{text}"
+        );
+        for needle in [
+            "use of a disallowed method `std::os::windows::fs::symlink_file`",
+            "use of a disallowed method `std::os::windows::fs::symlink_dir`",
+        ] {
+            assert!(text.contains(needle), "{name}: expected `{needle}`\n{text}");
+        }
     }
 }
