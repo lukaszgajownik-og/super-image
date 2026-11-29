@@ -30,6 +30,16 @@ Wszyscy agenci używają modelu Opus.
 8. **Kryterium kamienia.** Tester w trybie kamienia sprawdza kryterium z [roadmap.md](roadmap.md) i zapisuje wynik w `docs/reports/Mx-criterion.md`.
 9. **Raport kamienia.** Reporter pisze `docs/reports/Mx.md`: podsumowanie, co zostało zaimplementowane, wyniki testów, CI, dług i wnioski. Orkiestrator merguje raport, otwiera PR kamienia do `main` z raportem jako opisem i przechodzi dalej bez czekania.
 
+## Etapy 2–4
+
+Stories etapów 2–4 są ramowe. Przed startem każdego etapu orkiestrator wykonuje krok planowania:
+
+1. Rozpisuje stories etapu na konkretne stories z kryteriami akceptacji, rozmiarem i zależnościami (format jak w MVP, identyfikatory w puli etapu, np. US-611), z udziałem Designera UX dla interfejsu w przeglądarce.
+2. Zapisuje je w `docs/user-stories.md` i dopisuje do `docs/status.md`.
+3. Dalej pętla jest taka sama jak w MVP. Gałęzie: `e2-prototype`, `e3-designer-tools`, `e4-digital-game`, każda od poprzedniej, z PR do `main` i raportem Reportera (`docs/reports/E2.md` itd.).
+
+Decyzje, które należą do autora (np. wybór własnej gry w etapie 4), orkiestrator zgłasza w statusie i w raporcie, a do czasu decyzji realizuje to, co od niej nie zależy.
+
 ## Bramka jakości
 
 ```
