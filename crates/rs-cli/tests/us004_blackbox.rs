@@ -1465,10 +1465,85 @@ fn us004_non_utf8_values_keep_their_error_codes() {
     );
 }
 
+/// Windows limits a whole command line (program, arguments, separators and
+/// quotes) to 32 767 UTF-16 units (`CreateProcessW`); a longer one never
+/// starts the program (OS error 206). Unix systems allow far more.
+const WINDOWS_COMMAND_LINE_LIMIT: usize = 32_767;
+
+/// Length of one long argument and number of short ones in
+/// `us004_long_and_many_arguments`. On Windows both stay well below the
+/// command-line limit; elsewhere they keep the original, larger sizes.
+const LONG_ARG_LEN: usize = if cfg!(windows) {
+    WINDOWS_LONG_ARG_LEN
+} else {
+    100_000
+};
+const MANY_ARGS: usize = if cfg!(windows) {
+    WINDOWS_MANY_ARGS
+} else {
+    20_000
+};
+const WINDOWS_LONG_ARG_LEN: usize = 30_000;
+const WINDOWS_MANY_ARGS: usize = 2_000;
+
+/// Upper bound, in UTF-16 units, of the Windows command line that runs
+/// `rulesmith` with `args`: every word (the program path first) counted as
+/// if quoted, plus one separator. The arguments of the test below have no
+/// quotes or backslashes, so nothing in them is escaped.
+fn windows_command_line_len<S: AsRef<str>>(args: &[S]) -> usize {
+    let word = |s: &str| s.encode_utf16().count() + 2;
+    args.iter().fold(word(BIN), |n, a| n + 1 + word(a.as_ref()))
+}
+
+/// Fails the test, not the process start, when a command line of the test
+/// would not fit on Windows.
+fn assert_fits_windows<S: AsRef<str>>(args: &[S]) {
+    if cfg!(windows) {
+        let n = windows_command_line_len(args);
+        assert!(
+            n < WINDOWS_COMMAND_LINE_LIMIT,
+            "test command line of {n} UTF-16 units exceeds the Windows limit"
+        );
+    }
+}
+
+// US-004 N-8: the Windows sizes of `us004_long_and_many_arguments` fit the
+// Windows command-line limit. Checked on every OS, so a change of the sizes
+// fails on Linux and macOS too, not only in the Windows CI job.
+#[test]
+fn us004_windows_argument_sizes_fit_the_command_line_limit() {
+    // Room for a program path longer than the one of this build.
+    const PATH_MARGIN: usize = 512;
+    let long = "a".repeat(WINDOWS_LONG_ARG_LEN);
+    let longest = [format!("sim{long}")];
+    let mut many = vec!["fuzz".to_owned()];
+    many.extend((0..WINDOWS_MANY_ARGS).map(|i| format!("--arg{i}")));
+    for args in [&longest[..], &many[..]] {
+        let n = windows_command_line_len(args) + PATH_MARGIN;
+        assert!(n < WINDOWS_COMMAND_LINE_LIMIT, "{n} UTF-16 units");
+    }
+    assert_eq!(
+        windows_command_line_len(&["ab"]),
+        BIN.encode_utf16().count() + 2 + 1 + 4
+    );
+}
+
 // US-004 N-8: very long and very many arguments.
 #[test]
 fn us004_long_and_many_arguments() {
-    let long = "a".repeat(100_000);
+    let long = "a".repeat(LONG_ARG_LEN);
+    let flag = format!("--{long}");
+    let near = format!("sim{long}");
+    for args in [
+        &[long.as_str()][..],
+        &["fuzz", long.as_str()],
+        &[flag.as_str(), "fuzz"],
+        &["--json", long.as_str()],
+        &[near.as_str()],
+    ] {
+        assert_fits_windows(args);
+    }
+
     let r = run([long.as_str()]);
     assert_eq!(r.code, 2);
     assert!(r.stderr.starts_with("error[E0001]: "));
@@ -1477,7 +1552,6 @@ fn us004_long_and_many_arguments() {
     assert_eq!(r.code, 69);
     assert_eq!(r.stderr, not_implemented("fuzz", "M3a"));
 
-    let flag = format!("--{long}");
     let r = run([flag.as_str(), "fuzz"]);
     assert_eq!(r.code, 2);
     assert!(r.stderr.starts_with("error[E0002]: "));
@@ -1486,13 +1560,13 @@ fn us004_long_and_many_arguments() {
     envelope(&r);
     assert_eq!(r.code, 2);
 
-    let near = format!("sim{long}");
     let r = run([near.as_str()]);
     assert_eq!(r.code, 2);
 
-    let many: Vec<String> = (0..20_000).map(|i| format!("--arg{i}")).collect();
+    let many: Vec<String> = (0..MANY_ARGS).map(|i| format!("--arg{i}")).collect();
     let mut args = vec!["fuzz".to_owned()];
     args.extend(many);
+    assert_fits_windows(&args);
     let r = run(&args);
     assert_eq!(r.code, 69);
     assert_eq!(r.stderr, not_implemented("fuzz", "M3a"));
