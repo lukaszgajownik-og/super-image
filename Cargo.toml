@@ -13,11 +13,12 @@ publish = false
 [workspace.dependencies]
 rs-dsl = { path = "crates/rs-dsl" }
 rs-engine = { path = "crates/rs-engine" }
-# External crates are pinned to exact versions so every machine and CI run
-# builds the same code (N-1). Bump them deliberately, in a commit of their own.
-clap = { version = "=4.6.10", default-features = false, features = ["std", "help", "usage", "error-context", "suggestions"] }
-serde = { version = "=1.0.229", features = ["derive"] }
-serde_json = { version = "=1.0.154", features = ["raw_value"] }
+# External crates use caret (`^`) ranges; Cargo.lock pins the exact versions
+# and CI checks it with `--locked`, so every machine and CI run builds the
+# same code (N-1). Bump a version deliberately, in a commit of its own.
+clap = { version = "^4.6.10", default-features = false, features = ["std", "help", "usage", "error-context", "suggestions"] }
+serde = { version = "^1.0.229", features = ["derive"] }
+serde_json = { version = "^1.0.154", features = ["raw_value"] }
 
 # Lints shared by every crate (`[lints] workspace = true`).
 # The quality gate runs clippy with `-D warnings`, so `warn` here fails CI.

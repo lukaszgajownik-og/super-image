@@ -27,7 +27,7 @@ CI uruchamia dodatkowo:
 cargo metadata --locked --format-version 1 > /dev/null
 ```
 
-Sprawdza, że `Cargo.lock` jest aktualny. Po każdej zmianie zależności lub wersji commituj `Cargo.lock` razem z manifestem.
+Sprawdza, że `Cargo.lock` jest aktualny. Po każdej zmianie zależności lub wersji commituj `Cargo.lock` razem z manifestem. Wersje w `[workspace.dependencies]` to zakresy `^` (nie `=x.y.z`): dokładne wersje przypina `Cargo.lock`, a CI pilnuje go przez `--locked`.
 
 Lokalny odpowiednik całego CI (wymaga Pythona 3.8+ i PyYAML):
 
