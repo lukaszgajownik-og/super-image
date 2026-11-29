@@ -16,7 +16,8 @@
 #![allow(
     clippy::disallowed_methods,
     clippy::disallowed_types,
-    clippy::disallowed_macros
+    clippy::disallowed_macros,
+    reason = "host-side integration test: runs tests/spec/check_spec.py as a child process"
 )]
 
 use std::path::PathBuf;
