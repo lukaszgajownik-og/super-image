@@ -5,6 +5,9 @@ members = ["crates/*"]
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
+# Minimum supported Rust version. Keep it equal to the `channel` pinned in
+# rust-toolchain.toml: CI builds with exactly that toolchain.
+rust-version = "1.97.0"
 publish = false
 
 [workspace.dependencies]

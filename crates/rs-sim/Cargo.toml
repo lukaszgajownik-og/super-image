@@ -3,6 +3,7 @@ name = "rs-sim"
 description = "Parallel game simulator and metrics."
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 publish.workspace = true
 
 [lints]

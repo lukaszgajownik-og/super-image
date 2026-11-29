@@ -1,0 +1,76 @@
+# Quality gate of Rulesmith (US-003, N-3, N-7, N-10).
+#
+# Runs the same four commands as the gate in docs/process.md on Linux, macOS
+# and Windows. The toolchain comes from rust-toolchain.toml (exact version,
+# rustfmt, clippy and the wasm32-unknown-unknown target), so CI and local
+# builds use the same compiler and lints.
+
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A new push to a branch (or to a pull request) cancels the older run.
+# Push and pull_request runs have different refs, so they do not cancel
+# each other.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: "1"
+
+jobs:
+  gate:
+    name: gate (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      # Report every platform, even if one of them fails.
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    defaults:
+      run:
+        # Git Bash on Windows, so every step is written once.
+        shell: bash
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install toolchain from rust-toolchain.toml
+        # `rustup toolchain install` without arguments installs the toolchain
+        # named in rust-toolchain.toml with its components and targets
+        # (rustup >= 1.28). Older rustup installs it on `rustup show`.
+        run: |
+          rustup toolchain install || rustup show
+          rustup show active-toolchain
+          rustc --version --verbose
+          cargo --version
+
+      - name: Cache dependencies and target
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: Check that Cargo.lock is up to date
+        run: cargo metadata --locked --format-version 1 > /dev/null
+
+      - name: cargo fmt
+        run: cargo fmt --all -- --check
+
+      - name: cargo clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: cargo test
+        run: cargo test --workspace
+
+      - name: Build core crates for wasm32-unknown-unknown
+        run: cargo build -p rs-dsl -p rs-engine -p rs-bots --target wasm32-unknown-unknown
