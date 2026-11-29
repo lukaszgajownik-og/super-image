@@ -15,6 +15,7 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)  # `python3 -I` does not add the script directory
+sys.dont_write_bytecode = True  # leave no __pycache__ in the checkout
 
 from rsm_ebnf import Grammar  # noqa: E402
 from rsm_engine import Engine, RuleError, action_text, floor_div, floor_mod, I64_MIN, I64_MAX  # noqa: E402
