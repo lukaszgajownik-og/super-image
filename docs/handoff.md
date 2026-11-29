@@ -1,0 +1,52 @@
+# Uwagi przekazane do kolejnych stories
+
+Prowadzi orkiestrator. Przy starcie story wszystkie punkty z jej sekcji trafiają do polecenia dla Implementera, a po merge'u są stąd usuwane.
+
+## US-102 Parser i AST
+
+- Specyfikacja (§ Arytmetyka) wymaga kontrolowanej arytmetyki i64 bez zawijania: włączyć `clippy::arithmetic_side_effects` w crate'ach rdzenia (decyzja odłożona z review US-001).
+- Literały całkowite ograniczone do 2^53−1, schemat AST w `crates/rs-dsl/schema/ast.schema.json`.
+
+## US-104 Walidacja i diagnostyki
+
+Uwagi z review i odbioru UX US-004, do zrobienia zanim powstanie pierwsze prawdziwe polecenie:
+- Jedno źródło prawdy o flagach globalnych i ich arności (dziś powielone w `normalize`, `command_index`, `prescan`, `stub_global_flags`, `GLOBAL_OPTIONS` i definicji clap). `prescan` nie konsumuje wartości zaczynającej się od `-` (`--color --json fuzz` ma dać kopertę JSON z E0006).
+- Rejestr poleceń: zamiast `implemented: bool` pola `args` i `run: Option<fn(&Context, &ArgMatches) -> Outcome>`; handler dostaje kontekst z opcjami globalnymi i środowiskiem.
+- Błąd parsowania niesie `ExitStatus` jawnie (dziś wnioskowany z `diagnostic.code == INTERNAL`).
+- `emit` poza `catch_unwind` (jeden dokument JSON nawet przy panice podczas renderu).
+- E0008 bez dosłownego tekstu clapa; logika `owner` jak w E0002; `--json=...` w `stub_global_flags`.
+- Sugestie bez względu na wielkość liter (`FUZZ` → `fuzz`).
+- `--version` nie pojawia się w `global_options` na poziomie polecenia.
+- Sekcja „Do poprawy przy US-104” w `docs/ux/US-004.md`.
+
+## US-107 Determinizm
+
+- Zakazać `HashMap`/`HashSet`/`RandomState` w rdzeniu (clippy.toml) albo wymusić deterministyczny hasher: domyślny hasher bierze entropię z systemu.
+
+## US-201 / US-202 Wsiąść do Pociągu
+
+- Przed startem US-202 orkiestrator przygotowuje wspólny opis zasad (bez kodu i bez DSL): lista komponentów w kolejności id, kolejność setupu, nazwy, kolejność i dziedziny parametrów akcji (§16 specyfikacji). Bez tego implementacja referencyjna nie odtworzy tasowania ani kolejności legalnych akcji.
+- Plansze (`graph`, `grid`), wzorce komponentów, lokomotywy, „brak właściciela” do rozstrzygnięcia w US-201.
+- Wyzwalacz odpalający drugi raz w tej samej jednostce wykonania jest pomijany; ocenić przy przetasowaniu przy dobieraniu wielu kart.
+- Prognoza Designera UX z odbioru US-101 (rozwiązać w DSL przed lub w US-201):
+  1. Tura z wyborem jednej z trzech opcji i dobieraniem dwóch kart: potrzebne pomijanie kroków albo kroki warunkowe (inaczej wymuszony `pass` zawyża metrykę ruchów wymuszonych).
+  2. Nierówna liczba kopii (12 kart na kolor, 14 lokomotyw): lokomotywa jako osobny rodzaj wymaga wzorców komponentów, inaczej `move N from hand` to E2015.
+  3. Komponenty należące do gracza (45 wagonów na gracza): brak `per player` dla tokenów i pól typu `player`.
+  4. Wybór biletów („zachowaj 1–3 z 3”): parametr-podzbiór albo sekwencja akcji.
+  5. Nazwy predeklarowane `draw` i `owner` kolidują ze słownictwem gry; E2006 ma wyjaśniać nazwę predeklarowaną i proponować np. `draw_cards`, `claimed_by`.
+  6. Uzupełnianie rynku i reguła trzech lokomotyw: brak nazwanych bloków instrukcji, więc ten sam blok byłby kopiowany do każdej akcji dobierania.
+  7. Krawędzie planszy: zamiast listy `edge nazwa: a, b` tabela z atrybutami (kolor, długość, podwójność), jeden zapis tej samej rzeczy.
+  8. Ukryte liczniki (punkty z biletów) vs domyślnie publiczne liczniki: decyzja świadoma, bez domyślnej widoczności.
+
+## US-301+ / US-401+ Fuzzer i symulator
+
+- Hook paniki w rs-cli jest globalny i zawsze robi `Backtrace::force_capture()`: przy łapaniu paniki partii przez `catch_unwind` przechwytywać backtrace tylko z `--verbose`, paniki z innych wątków przekazywać do poprzedniego hooka.
+
+## US-409 Cele
+
+- Słownik metryk w `goals` w specyfikacji jest tymczasowy (`median`, `win_rate`, `skill_share`); zmiana nazw wymaga zmiany plików gier.
+
+## Zamknięcie M0
+
+- README: zaktualizować „Stan: przed M0”.
+- Polityka wersji zależności: `=x.y.z` w `[workspace.dependencies]` (US-004) vs zakresy `^` z `Cargo.lock` i `--locked` w CI. Decyzja orkiestratora: przejść na `^` przy pierwszej story, która dodaje zależność do workspace, i opisać w CLAUDE.md.

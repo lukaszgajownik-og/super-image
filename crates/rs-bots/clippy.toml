@@ -1,0 +1,142 @@
+# Clippy configuration of a core crate (US-002, N-3).
+#
+# Every core crate (rs-dsl, rs-engine, rs-bots) has a byte-identical copy of
+# this file: Clippy reads clippy.toml from the crate directory, and a copy at
+# the repository root would also apply to the CLI, simulator and report,
+# which do need files and threads. crates/rs-cli/tests/core_lints.rs checks
+# that the copies are identical and that the bans really fire.
+#
+# The core runs in the browser (wasm32-unknown-unknown) and must be
+# deterministic (N-1), so it does no I/O of its own: no files or paths,
+# network, threads, child processes, clocks, environment or stdio. The host
+# (CLI, simulator, later the web front-end) does that and passes data in.
+#
+# Clippy cannot ban a whole module, so the list names functions and types,
+# deprecated ones included. Entries under `std::os::<platform>` exist only on
+# that platform, so they carry `allow-invalid = true`: without it Clippy warns
+# on the other systems of the CI matrix that the path does not resolve. Each
+# platform still checks its own entries.
+# The lib.rs of each core crate makes the three lints `forbid` outside tests.
+
+disallowed-methods = [
+    # Files.
+    { path = "std::fs::canonicalize", reason = "N-3: the core does not touch files" },
+    { path = "std::fs::copy", reason = "N-3: the core does not touch files" },
+    { path = "std::fs::create_dir", reason = "N-3: the core does not touch files" },
+    { path = "std::fs::create_dir_all", reason = "N-3: the core does not touch files" },
+    { path = "std::fs::exists", reason = "N-3: the core does not touch files" },
+    { path = "std::fs::hard_link", reason = "N-3: the core does not touch files" },
+    { path = "std::fs::metadata", reason = "N-3: the core does not touch files" },
+    { path = "std::fs::read", reason = "N-3: the core does not touch files" },
+    { path = "std::fs::read_dir", reason = "N-3: the core does not touch files" },
+    { path = "std::fs::read_link", reason = "N-3: the core does not touch files" },
+    { path = "std::fs::read_to_string", reason = "N-3: the core does not touch files" },
+    { path = "std::fs::remove_dir", reason = "N-3: the core does not touch files" },
+    { path = "std::fs::remove_dir_all", reason = "N-3: the core does not touch files" },
+    { path = "std::fs::remove_file", reason = "N-3: the core does not touch files" },
+    { path = "std::fs::rename", reason = "N-3: the core does not touch files" },
+    { path = "std::fs::set_permissions", reason = "N-3: the core does not touch files" },
+    { path = "std::fs::soft_link", reason = "N-3: the core does not touch files" },
+    { path = "std::fs::symlink_metadata", reason = "N-3: the core does not touch files" },
+    { path = "std::fs::write", reason = "N-3: the core does not touch files" },
+    { path = "std::os::unix::fs::chown", reason = "N-3: the core does not touch files", allow-invalid = true },
+    { path = "std::os::unix::fs::chroot", reason = "N-3: the core does not touch files", allow-invalid = true },
+    { path = "std::os::unix::fs::fchown", reason = "N-3: the core does not touch files", allow-invalid = true },
+    { path = "std::os::unix::fs::lchown", reason = "N-3: the core does not touch files", allow-invalid = true },
+    { path = "std::os::unix::fs::symlink", reason = "N-3: the core does not touch files", allow-invalid = true },
+    { path = "std::os::windows::fs::symlink_dir", reason = "N-3: the core does not touch files", allow-invalid = true },
+    { path = "std::os::windows::fs::symlink_file", reason = "N-3: the core does not touch files", allow-invalid = true },
+    # Network (name resolution).
+    { path = "std::net::ToSocketAddrs::to_socket_addrs", reason = "N-3: the core does not use the network" },
+    # Threads.
+    { path = "std::thread::available_parallelism", reason = "N-3: the core does not use threads" },
+    { path = "std::thread::current", reason = "N-3: the core does not use threads" },
+    { path = "std::thread::park", reason = "N-3: the core does not use threads" },
+    { path = "std::thread::park_timeout", reason = "N-3: the core does not use threads" },
+    { path = "std::thread::park_timeout_ms", reason = "N-3: the core does not use threads" },
+    { path = "std::thread::scope", reason = "N-3: the core does not use threads" },
+    { path = "std::thread::sleep", reason = "N-3: the core does not use threads" },
+    { path = "std::thread::sleep_ms", reason = "N-3: the core does not use threads" },
+    { path = "std::thread::spawn", reason = "N-3: the core does not use threads" },
+    { path = "std::thread::yield_now", reason = "N-3: the core does not use threads" },
+    # Processes.
+    { path = "std::process::abort", reason = "N-3 N-8: the core returns errors, it does not end the process" },
+    { path = "std::process::exit", reason = "N-3 N-8: the core returns errors, it does not end the process" },
+    { path = "std::process::id", reason = "N-3: the core does not use processes" },
+    { path = "std::os::unix::process::parent_id", reason = "N-3: the core does not use processes", allow-invalid = true },
+    # Clocks.
+    { path = "std::time::Instant::now", reason = "N-1 N-3: no clock in the core; a time budget is the host's job (rs-sim or the CLI measures time and stops calling the core, or passes an iteration budget), do not relax this ban" },
+    { path = "std::time::Instant::elapsed", reason = "N-1 N-3: no clock in the core; a time budget is the host's job (rs-sim or the CLI measures time and stops calling the core, or passes an iteration budget), do not relax this ban" },
+    { path = "std::time::SystemTime::now", reason = "N-1 N-3: no clock in the core; a time budget is the host's job (rs-sim or the CLI measures time and stops calling the core, or passes an iteration budget), do not relax this ban" },
+    { path = "std::time::SystemTime::elapsed", reason = "N-1 N-3: no clock in the core; a time budget is the host's job (rs-sim or the CLI measures time and stops calling the core, or passes an iteration budget), do not relax this ban" },
+    # Host environment.
+    { path = "std::env::args", reason = "N-1 N-3: the host passes configuration in" },
+    { path = "std::env::args_os", reason = "N-1 N-3: the host passes configuration in" },
+    { path = "std::env::current_dir", reason = "N-3: the core does not touch files" },
+    { path = "std::env::current_exe", reason = "N-3: the core does not touch files" },
+    { path = "std::env::set_current_dir", reason = "N-3: the core does not touch files" },
+    { path = "std::env::temp_dir", reason = "N-3: the core does not touch files" },
+    { path = "std::env::var", reason = "N-1 N-3: the host passes configuration in" },
+    { path = "std::env::var_os", reason = "N-1 N-3: the host passes configuration in" },
+    { path = "std::env::vars", reason = "N-1 N-3: the host passes configuration in" },
+    { path = "std::env::vars_os", reason = "N-1 N-3: the host passes configuration in" },
+    # Standard streams.
+    { path = "std::io::stdin", reason = "N-3: the core returns data, the host does the I/O" },
+    { path = "std::io::stdout", reason = "N-3: the core returns data, the host does the I/O" },
+    { path = "std::io::stderr", reason = "N-3: the core returns data, the host does the I/O" },
+]
+
+disallowed-types = [
+    # Files and paths.
+    { path = "std::fs::DirBuilder", reason = "N-3: the core does not touch files" },
+    { path = "std::fs::DirEntry", reason = "N-3: the core does not touch files" },
+    { path = "std::fs::File", reason = "N-3: the core does not touch files" },
+    { path = "std::fs::FileTimes", reason = "N-3: the core does not touch files" },
+    { path = "std::fs::FileType", reason = "N-3: the core does not touch files" },
+    { path = "std::fs::Metadata", reason = "N-3: the core does not touch files" },
+    { path = "std::fs::OpenOptions", reason = "N-3: the core does not touch files" },
+    { path = "std::fs::Permissions", reason = "N-3: the core does not touch files" },
+    { path = "std::fs::ReadDir", reason = "N-3: the core does not touch files" },
+    { path = "std::path::Path", reason = "N-3: the core does not touch files, name sources with strings" },
+    { path = "std::path::PathBuf", reason = "N-3: the core does not touch files, name sources with strings" },
+    # Network.
+    { path = "std::net::TcpListener", reason = "N-3: the core does not use the network" },
+    { path = "std::net::TcpStream", reason = "N-3: the core does not use the network" },
+    { path = "std::net::UdpSocket", reason = "N-3: the core does not use the network" },
+    { path = "std::os::unix::net::UnixDatagram", reason = "N-3: the core does not use sockets", allow-invalid = true },
+    { path = "std::os::unix::net::UnixListener", reason = "N-3: the core does not use sockets", allow-invalid = true },
+    { path = "std::os::unix::net::UnixStream", reason = "N-3: the core does not use sockets", allow-invalid = true },
+    # Threads.
+    { path = "std::thread::Builder", reason = "N-3: the core does not use threads" },
+    { path = "std::thread::JoinHandle", reason = "N-3: the core does not use threads" },
+    { path = "std::thread::LocalKey", reason = "N-3: the core does not use threads" },
+    { path = "std::thread::Scope", reason = "N-3: the core does not use threads" },
+    { path = "std::thread::ScopedJoinHandle", reason = "N-3: the core does not use threads" },
+    { path = "std::thread::Thread", reason = "N-3: the core does not use threads" },
+    { path = "std::thread::ThreadId", reason = "N-3: the core does not use threads" },
+    # Processes.
+    { path = "std::process::Child", reason = "N-3: the core does not use processes" },
+    { path = "std::process::ChildStderr", reason = "N-3: the core does not use processes" },
+    { path = "std::process::ChildStdin", reason = "N-3: the core does not use processes" },
+    { path = "std::process::ChildStdout", reason = "N-3: the core does not use processes" },
+    { path = "std::process::Command", reason = "N-3: the core does not use processes" },
+    { path = "std::process::ExitStatus", reason = "N-3: the core does not use processes" },
+    { path = "std::process::Output", reason = "N-3: the core does not use processes" },
+    { path = "std::process::Stdio", reason = "N-3: the core does not use processes" },
+    # Clocks.
+    { path = "std::time::Instant", reason = "N-1 N-3: no clock in the core; a time budget is the host's job (rs-sim or the CLI measures time and stops calling the core, or passes an iteration budget), do not relax this ban" },
+    { path = "std::time::SystemTime", reason = "N-1 N-3: no clock in the core; a time budget is the host's job (rs-sim or the CLI measures time and stops calling the core, or passes an iteration budget), do not relax this ban" },
+    # Standard streams.
+    { path = "std::io::Stderr", reason = "N-3: the core returns data, the host does the I/O" },
+    { path = "std::io::Stdin", reason = "N-3: the core returns data, the host does the I/O" },
+    { path = "std::io::Stdout", reason = "N-3: the core returns data, the host does the I/O" },
+]
+
+disallowed-macros = [
+    { path = "std::dbg", reason = "N-3: the core returns data, the host does the I/O" },
+    { path = "std::eprint", reason = "N-3: the core returns data, the host does the I/O" },
+    { path = "std::eprintln", reason = "N-3: the core returns data, the host does the I/O" },
+    { path = "std::print", reason = "N-3: the core returns data, the host does the I/O" },
+    { path = "std::println", reason = "N-3: the core returns data, the host does the I/O" },
+    { path = "std::thread_local", reason = "N-1 N-3: no threads and no hidden global state in the core" },
+]

@@ -1,0 +1,13 @@
+[package]
+name = "rs-engine"
+description = "Game state, actions and the interpreter of rules written in the Rulesmith DSL."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+rs-dsl.workspace = true
+
+[lints]
+workspace = true

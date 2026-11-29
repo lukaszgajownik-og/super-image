@@ -1,0 +1,8 @@
+# Exact toolchain for local builds and CI (US-003). Pinned so that new lints
+# in the next stable release cannot break the gate without a code change.
+# Bump it on purpose, together with `rust-version` in the root Cargo.toml.
+[toolchain]
+channel = "1.97.0"
+profile = "minimal"
+components = ["rustfmt", "clippy"]
+targets = ["wasm32-unknown-unknown"]
