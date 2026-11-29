@@ -1,0 +1,108 @@
+dsl 0
+
+/// War. Each player has a face-down pile. Both flip their top card,
+/// and the higher rank takes both. Whoever runs out of cards loses.
+game war {
+  title: "War"
+}
+
+params {
+  /// The game is stopped as a draw after this many turns.
+  param max_turns: int 1 to 100_000 = 2_000
+}
+
+players {
+  count: 2
+}
+
+components {
+  /// The four suits. Suits never matter in War.
+  enum suit { clubs, diamonds, hearts, spades }
+
+  /// One card for each rank (2 to 14, ace high) and suit: 52 cards.
+  card playing_card(rank: int 2 to 14, suit: suit) { start: box }
+}
+
+zones {
+  /// The box the cards come in, before the deal.
+  zone box {
+    visibility: hidden
+    ordered: true
+  }
+
+  /// Face-down pile. Nobody sees its order, not even the owner.
+  zone pile per player {
+    visibility: hidden
+    ordered: true
+  }
+
+  /// Cards flipped this turn, face up. Ordered, so that `top` can
+  /// read the card on top.
+  zone battle per player {
+    visibility: public
+    ordered: true
+  }
+}
+
+setup {
+  shuffle box
+  deal all from box to pile
+}
+
+turn {
+  order: seats
+
+  /// The only step: flip cards.
+  step main { choose: flip }
+}
+
+actions {
+  /// Both players flip their top card. The higher rank takes both.
+  action flip {
+    effect {
+      for p in players {
+        move 1 from pile(p) to battle(p)
+      }
+      let mine = top(battle(actor)).rank
+      let theirs = top(battle(next(actor))).rank
+      if mine > theirs {
+        for p in players {
+          move all from battle(p) to bottom of pile(actor)
+        }
+      } else if theirs > mine {
+        for p in players {
+          move all from battle(p) to bottom of pile(next(actor))
+        }
+      } else {
+        @assume A1 "On a tie each card goes back under its owner's pile. No war tie-break."
+        for p in players {
+          move all from battle(p) to bottom of pile(p)
+        }
+      }
+    }
+  }
+}
+
+end {
+  /// A player with no cards left loses.
+  condition out_of_cards per player {
+    when: count(pile(player)) == 0
+    outcome: lose(player)
+  }
+
+  /// Long games are stopped and count as a draw.
+  condition turn_limit {
+    when: turns >= max_turns
+    outcome: draw
+  }
+}
+
+invariants {
+  /// Between turns all 52 cards are in the two piles.
+  invariant cards_in_piles: sum(count(pile(p)) for p in players) == 52
+}
+
+goals {
+  /// War is pure luck: a stronger bot must not win more often.
+  goal no_skill: skill_share <= 2pp
+}

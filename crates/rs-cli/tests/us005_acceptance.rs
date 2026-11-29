@@ -44,10 +44,7 @@ const SLOW_COMMANDS: [&str; 4] = [
 
 /// Paths CLAUDE.md names that a later story creates. Each one must stay
 /// missing until that story, or be removed from this list when it lands.
-const PLANNED: [(&str, &str); 5] = [
-    ("docs/dsl-spec.md", "US-101"),
-    ("games/nim/", "US-112"),
-    ("games/war/", "US-112"),
+const PLANNED: [(&str, &str); 2] = [
     ("games/ticket-to-ride/", "US-201"),
     ("games/ticket-to-ride", "US-201"),
 ];

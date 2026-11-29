@@ -8,7 +8,7 @@ Przewodnik dla sesji agentów pracujących nad Rulesmith: narzędziem w Ruście 
 - [docs/process.md](docs/process.md): role, pętla pracy story, gałęzie, bramka jakości.
 - [.claude/agents/](.claude/agents/): definicje ról (implementer, reviewer, tester, ux-designer, reporter).
 - [docs/ux/](docs/ux/): briefy UX, kontrakt wyjścia CLI i składni.
-- `docs/dsl-spec.md` (powstaje w US-101): jedyny kontrakt DSL między agentami.
+- [docs/dsl-spec.md](docs/dsl-spec.md): specyfikacja DSL v0, jedyny kontrakt DSL między agentami. Pełne przykłady: `games/nim/nim.rsm`, `games/war/war.rsm`.
 
 ## Bramka jakości
 

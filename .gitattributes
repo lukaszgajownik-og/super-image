@@ -10,3 +10,6 @@
 *.ico binary
 *.wasm binary
 *.pdf binary
+
+# Rules files are LF in canonical form (docs/dsl-spec.md, section 3.1).
+*.rsm text eol=lf
