@@ -30,11 +30,13 @@ Aktualizuje orkiestrator po każdym merge'u. Statusy: `todo`, `w toku`, `review`
 | US-110 | Tanie kopiowanie stanu | M1 DSL i silnik | todo | | |
 | US-111 | Błędy zasad bez paniki | M1 DSL i silnik | todo | | |
 | US-112 | Nim i Wojna w DSL | M1 DSL i silnik | todo | | |
-| US-201 | Wsiąść do Pociągu w DSL | M2 Wsiąść do Pociągu | todo | ttr-rules | Przygotowanie: wspólny opis zasad w toku |
+| US-201 | Wsiąść do Pociągu w DSL | M2 Wsiąść do Pociągu | todo | | Wspólny opis zasad gotowy (`docs/games/ticket-to-ride.md`); czeka na US-208 |
 | US-202 | Implementacja referencyjna | M2 Wsiąść do Pociągu | todo | | |
 | US-203 | Test różnicowy | M2 Wsiąść do Pociągu | todo | | |
 | US-204 | Powtórki wzorcowe | M2 Wsiąść do Pociągu | todo | | |
 | US-205 | Pomiar wydajności | M2 Wsiąść do Pociągu | todo | | |
+| US-207 | Rozszerzenie specyfikacji DSL dla Wsiąść do Pociągu | M2 Wsiąść do Pociągu | todo | | Nowa story po przygotowaniu opisu zasad |
+| US-208 | Implementacja rozszerzeń DSL | M2 Wsiąść do Pociągu | todo | | Nowa story |
 | US-206 | Prywatność korpusu | M2 Wsiąść do Pociągu | todo | | |
 | US-301 | Wbudowane niezmienniki | M3a Fuzzer | todo | | |
 | US-302 | Niezmienniki projektanta | M3a Fuzzer | todo | | |
