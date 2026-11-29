@@ -49,3 +49,17 @@ Wpisy dopisuje orkiestrator przy każdym merge'u story. Źródło dla raportu Re
   - US-005 (CLAUDE.md): każda zewnętrzna zależność rdzenia, także przechodnia i proc-macro, wymaga wpisu w `core-allowed-external`; testy integracyjne crate'ów rdzenia czytają pliki przez `include_str!` albo z lokalnym `allow` z uzasadnieniem; budżet czasu podaje host, nie rdzeń.
   - US-107: zakazać `HashMap`/`RandomState` w rdzeniu albo wymusić deterministyczny hasher (ukryta losowość, N-1).
   - Poza zakresem, do decyzji później: `include_bytes!`/`include_str!`/`env!`/`build.rs` w rdzeniu; allowlista działa po nazwie i obejmuje zależności `cfg(any())`.
+
+## US-005 CLAUDE.md i zasady pracy agentów
+
+- Commity: `e048a00` (implementacja), `0917362` (testy akceptacyjne testera).
+- Review: APPROVE w pierwszej rundzie, 0 blocker, 0 major, 4 minor.
+- Testy: PASS, 12 testów implementera i 22 testy testera oraz skrypt `tests/ci/run_claude_md_commands.py`, który uruchamia każde polecenie z CLAUDE.md dosłownie (8/8, 1 min 13 s na 4 rdzeniach). Tester sprawdził eksperymentem, że reguły opisane w CLAUDE.md faktycznie działają (testy integracyjne rdzenia z `std::fs` i `println!` padają w clippy, `include_str!` i lokalny `allow` przechodzą). Mutacje CLAUDE.md i szablonu PR wykryte (7 testów).
+- UX: nie dotyczy.
+- Rundy poprawek: 0.
+- Niezałatwione uwagi minor:
+  - Lista miejsc z bramką w CLAUDE.md jest niepełna: stała `GATE` w `us003_ci.rs`, polecenie WASM w `.claude/agents/implementer.md` i `tester.md` (bez testu), `check_workflow.py` uruchamiany ręcznie, nie przez CI.
+  - Zasady „gałąź `us-xxx`” i „jedna sesja to jedna story” opisują tylko implementera; inne role commitują na swoich gałęziach.
+  - `games/nim`, `games/war`, `games/ticket-to-ride` opisane jak istniejące (test akceptuje je przez listę PLANNED; usunąć z listy, gdy powstaną).
+  - Kody wyjścia w CLAUDE.md dublują brief US-004 (tester dodał test zgodności, więc rozjazd zostanie wykryty).
+  - `python3 -I` pomija user site-packages: PyYAML musi być systemowy albo w venv.
