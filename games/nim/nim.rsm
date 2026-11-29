@@ -1,0 +1,96 @@
+dsl 0
+
+/// Nim, normal play. Stones lie in three heaps. On your turn, take
+/// one or more stones from a single heap. Whoever takes the last
+/// stone wins.
+game nim {
+  title: "Nim"
+}
+
+params {
+  /// Stones in the left heap at the start.
+  param left_size: int 1 to 20 = 3
+
+  /// Stones in the middle heap at the start.
+  param middle_size: int 1 to 20 = 4
+
+  /// Stones in the right heap at the start.
+  param right_size: int 1 to 20 = 5
+
+  /// Most stones a player may take in one turn.
+  param max_take: int 1 to 20 = 3
+}
+
+players {
+  count: 2
+}
+
+components {
+  /// Names of the three heaps.
+  enum heap_name { left, middle, right }
+
+  /// A plain stone. All stones are identical.
+  token stone {
+    copies: left_size + middle_size + right_size
+    start: supply
+  }
+}
+
+zones {
+  /// Stones waiting to be placed during setup.
+  zone supply { visibility: public }
+
+  /// One heap for each heap name, visible to everyone.
+  zone heap per heap_name { visibility: public }
+
+  /// Stones the players have taken.
+  zone taken { visibility: public }
+}
+
+setup {
+  move left_size from supply to heap(left)
+  move middle_size from supply to heap(middle)
+  move right_size from supply to heap(right)
+}
+
+turn {
+  order: seats
+
+  /// The only step: take stones.
+  step main {
+    @assume A1 "A player may not pass. The rules never mention passing."
+    choose: take
+  }
+}
+
+actions {
+  /// Take 1 to max_take stones from one heap.
+  action take(which: heap_name, amount: int 1 to max_take) {
+    require { count(heap(which)) >= amount }
+    effect {
+      move amount from heap(which) to taken
+    }
+  }
+}
+
+end {
+  /// Whoever takes the last stone wins.
+  condition last_stone_taken {
+    when: all(count(heap(h)) == 0 for h in heap_name)
+    outcome: win(actor)
+  }
+}
+
+invariants {
+  /// Setup places every stone, so the supply stays empty.
+  invariant supply_empty_after_setup: count(supply) == 0
+}
+
+goals {
+  /// Nim has no luck, so a game ends within a few turns.
+  goal short_games: median(turns) in 3 to 12
+
+  /// 3-4-5 with at most 3 per turn is a first-player win, so the
+  /// stronger bot in seat 1 should almost always win.
+  goal first_player_wins: win_rate(seat: 1) >= 95%
+}
