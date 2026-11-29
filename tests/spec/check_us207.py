@@ -494,9 +494,35 @@ def ttr_setup_vectors_of_5_1():
         expect(re.search(r"^\| %d, %d \|" % (n, seed), part, flags=re.M), "part 5.1 lost the row %d, %d" % (n, seed))
 
 
+HOARD = ["draw_from_deck", "draw_face_up:locomotive", "draw_face_up", "keep_tickets", "draw_tickets", "claim_route", "pass"]
+
+
+def hoard_picker(seed):
+    """A driver that draws whenever it can and claims only when it must, so
+    that the deck and the discards run empty, the market stays short and the
+    deck is restocked from small discards (contract 3.4, U-2, U-3, U-9)."""
+    bot = Xoshiro256StarStar.stream(seed, 1)
+
+    def prio(a):
+        _, name, combo = a
+        return HOARD.index("draw_face_up:locomotive" if (name, combo) == ("draw_face_up", ("locomotive",)) else name)
+
+    def pick(la):
+        best = min(prio(a) for a in la)
+        cands = [i for i, a in enumerate(la) if prio(a) == best]
+        if HOARD[best] == "claim_route":
+            return cands[bot.uniform(len(cands))]
+        return cands[-1] if HOARD[best] == "keep_tickets" else cands[0]
+    return pick
+
+
 def run_ttr(eng, hand, driver, seed, compare):
     """Play the sketch (eng) and, when compare, ttr_hand in lockstep."""
-    pick = pickers(seed)[driver]
+    if driver == "hoard":
+        by_list = hoard_picker(seed)
+    else:
+        by_count = pickers(seed)[driver]
+        by_list = lambda la: by_count(len(la))  # noqa: E731
     eng.trace = []
     s = eng.new_game(seed)
     g = ttr_hand.Game(hand, eng.n, seed) if compare else None
@@ -513,7 +539,7 @@ def run_ttr(eng, hand, driver, seed, compare):
                 diff = [(i, x, y) for i, (x, y) in enumerate(itertools.zip_longest(mine, theirs)) if x != y][:3]
                 raise Fail("seed %d %s n=%d action %d step %s: legal lists differ (%d vs %d): %s"
                            % (seed, driver, eng.n, acts, snap["step"], len(mine), len(theirs), diff))
-        i = pick(len(la))
+        i = by_list(la)
         s = eng.apply(s, la[i], check=False)
         if compare:
             g.apply(g.legal()[i])
@@ -605,6 +631,7 @@ def ttr_sketch_and_contract_agree_decision_by_decision():
     if FULL:
         plan = [("random", n, seed) for n in (2, 3, 4, 5) for seed in range(100, 104)]
         plan += [("first", 2, 1), ("first", 4, 42), ("last", 3, 2), ("last", 5, 4)]
+        plan += [("hoard", n, 0) for n in (2, 3, 4, 5)]
     else:
         plan = [("random", 2, 100), ("random", 4, 100)]
     for driver, n, seed in plan:
