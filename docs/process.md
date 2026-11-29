@@ -1,0 +1,70 @@
+# Proces realizacji
+
+Stories z [user-stories.md](user-stories.md) realizuje zespół subagentów prowadzony przez orkiestratora (główną sesję Claude Code). Definicje ról są w [.claude/agents/](../.claude/agents/). Bieżący stan jest w [status.md](status.md) na gałęzi sesji.
+
+## Role
+
+| Rola | Plik | Co robi | Edytuje kod |
+|---|---|---|---|
+| Orkiestrator | główna sesja | Wybiera gotowe stories z grafu zależności, przydziela je agentom, merguje gałęzie, pilnuje bramki, prowadzi status | Nie pisze kodu produkcyjnego |
+| Implementer | `implementer.md` | Implementuje jedną story z testami jednostkowymi pokrywającymi kryteria | Tak, na gałęzi `us-xxx` |
+| Reviewer | `reviewer.md` | Niezależny review diffu bez raportu implementera. Werdykt APPROVE albo CHANGES | Nie |
+| Tester | `tester.md` | Testy akceptacyjne jako czarna skrzynka, pełna bramka, kryteria kamieni. Werdykt PASS albo FAIL | Tylko testy, na gałęzi `us-xxx-tests` |
+| Designer UX | `ux-designer.md` | Brief UX przed implementacją i odbiór UX po niej, tylko w stories z interfejsem | Tylko `docs/ux/`, na gałęzi `ux-us-xxx` |
+
+Wszyscy agenci używają modelu Opus.
+
+## Pętla pracy jednej story
+
+1. **Gotowość.** Wszystkie stories z pola „Zależy od” są zmergowane do gałęzi kamienia.
+2. **Brief UX** (tylko stories z listy niżej). Designer pisze `docs/ux/US-xxx.md`, orkiestrator merguje brief do gałęzi kamienia.
+3. **Implementacja.** Implementer w osobnym worktree, gałąź `us-xxx` od gałęzi kamienia.
+4. **Weryfikacja równolegle:** Reviewer ocenia diff, Tester pisze testy akceptacyjne na `us-xxx-tests` i uruchamia bramkę. W stories z interfejsem dochodzi odbiór UX.
+5. **Poprawki.** Uwagi `blocker`/`major`, czerwone testy i uwagi UX `major` wracają do tego samego implementera. Po poprawkach weryfikują je ponownie ci, którzy je zgłosili.
+6. **Eskalacja.** Po 3 nieudanych rundach orkiestrator rozstrzyga sam albo zostawia story jako zablokowaną z opisem problemu w statusie.
+7. **Merge.** `us-xxx` i `us-xxx-tests` trafiają do gałęzi kamienia (`--no-ff`). Orkiestrator uruchamia bramkę na gałęzi kamienia i pushuje ją.
+8. **Koniec kamienia.** Tester w trybie kamienia sprawdza kryterium z [roadmap.md](roadmap.md). Orkiestrator otwiera PR kamienia do `main` z raportem kryterium i przechodzi dalej bez czekania.
+
+## Bramka jakości
+
+```
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+cargo build -p rs-dsl -p rs-engine -p rs-bots --target wasm32-unknown-unknown
+```
+
+CI na GitHubie uruchamia to samo na Linuksie, macOS i Windowsie (US-003).
+
+## Równoległość
+
+- Stories z tego samego kroku grafu idą równolegle, każda w osobnym worktree.
+- Najwyżej 3 implementerów naraz: kontener ma 4 rdzenie, a każdy worktree kompiluje się osobno.
+- US-101 może iść równolegle z M0, a US-202 równolegle z M1.
+- Po M2 równolegle idą trzy strumienie: fuzzer (M3a), boty (M3b), metryki z raportem (M4).
+- Implementacja referencyjna (US-202) i silnik powstają w osobnych sesjach bez wglądu w swój kod.
+
+## Gałęzie
+
+| Gałąź | Od | Zawartość |
+|---|---|---|
+| `ccr-546d0d6b-gie6r2` | | Dokumenty, role, `docs/status.md` (tylko tu) |
+| `m0-skeleton` | gałąź sesji | M0 |
+| `m1-dsl-engine` | `m0-skeleton` | M1 |
+| `m2-ticket-to-ride` | `m1-dsl-engine` | M2 |
+| `m3-fuzzer-bots` | `m2-ticket-to-ride` | M3a i M3b |
+| `m4-metrics-report` | `m2-ticket-to-ride` | M4, z merge'em `m3-fuzzer-bots`, gdy story potrzebuje botów lub fuzzera |
+| `m5-translator` | `m4-metrics-report` (po scaleniu M3) | M5 i US-511 |
+
+Gałęzie stories (`us-xxx`, `us-xxx-tests`, `ux-us-xxx`) są lokalne. Na GitHub trafiają gałęzie kamieni i PR kamienia do `main`.
+
+## Stories z udziałem Designera UX
+
+US-004 (CLI), US-101 (składnia DSL), US-104 (komunikaty błędów), US-108 (`replay`), US-407 (postęp), US-409 (`goals`), US-410, US-411, US-412 (raport), US-414 (`run`), US-504 (plik pytań), US-505 (`explain`), US-507 (diff zmian).
+
+## Konwencje
+
+- Commit: `US-xxx: opis po angielsku`, w treści `Refs:` z identyfikatorami wymagań.
+- Test: komentarz z identyfikatorem story i wymagań, np. `// US-107 E-2 N-1`.
+- Zmiana DSL: specyfikacja, przykład w `games/` i test w tej samej gałęzi.
+- Kod, CLI, komunikaty i raport po angielsku. Dokumentacja projektu po polsku.
