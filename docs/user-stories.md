@@ -218,7 +218,7 @@ User stories do etapów i kamieni milowych z [roadmap.md](roadmap.md). Kolejnoś
 
 ### US-201 Zasady Wsiąść do Pociągu w DSL · L
 
-**Zależy od:** US-112, US-105. **Odblokowuje:** US-203, US-204, US-205, US-206.
+**Zależy od:** US-112, US-105, US-208. **Odblokowuje:** US-203, US-204, US-205, US-206.
 
 **Jako** projektant **chcę** pełne zasady Wsiąść do Pociągu w DSL, **aby** sprawdzać narzędzie na prawdziwej grze.
 
