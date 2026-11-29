@@ -30,3 +30,22 @@ Wpisy dopisuje orkiestrator przy każdym merge'u story. Źródło dla raportu Re
   - Testy tekstowe workflow są kruche: dosłowne `rustup toolchain install ||`, `branches: ["**"]`, liczenie `timeout-minutes` także na poziomie kroków, tautologiczna pętla w teście WASM (`us003_ci.rs`).
   - Krok WASM nie wykrywa użycia `std::fs`/`std::thread` (kompilują się na wasm32); pilnuje tego US-002.
   - `actionlint` niedostępny lokalnie; brak sprawdzenia wyrażeń `${{ }}`.
+
+## US-002 Test granic modułów
+
+- Commity: `20f45d2` (implementacja), `155adf9` (testy akceptacyjne testera), `cc30128` (runda poprawek).
+- Review: CHANGES w pierwszej rundzie (1 major: `add_dependency` nieodporne na CRLF w CI na Windows; 2 minor), po poprawkach POTWIERDZENIE: ROZWIĄZANE.
+- Testy: FAIL w pierwszej rundzie, 15 testów testera, 3 czerwone. Tester sprawdził 34 sposoby obejścia zakazów; trzy luki:
+  1. zależność rdzenia od `rs-cli` znikała z `resolve`, bo rs-cli nie miał targetu lib;
+  2. przestarzałe API (`std::fs::soft_link`, `std::thread::sleep_ms`, `park_timeout_ms`) omijało zakazy;
+  3. `std::os::unix` (pliki, gniazda, procesy) i `std::os::windows::fs` nie były zakazane.
+  Po poprawkach wszystkie testy testera przechodzą bez zmian w ich pliku.
+- UX: nie dotyczy.
+- Rundy poprawek: 1.
+- Załatwione uwagi z US-001: `clippy::string_slice`, test kompletu lintów w każdym crate'cie rdzenia, członkowie workspace przez `cargo metadata`.
+- Decyzje implementera przyjęte przez orkiestratora: zakazy N-3 szersze niż w zadaniu (Path, env, stdio, print-makra, thread_local, exit/abort), poziom `forbid` poza `cfg(test)`, zasada warstw rdzenia (dsl < engine < bots), konfiguracja w `[workspace.metadata.rulesmith]`.
+- Ryzyko: test `core_crates_reject_windows_specific_file_functions` działa tylko na Windows, pierwszy raz w CI po tym merge'u.
+- Przekazane dalej:
+  - US-005 (CLAUDE.md): każda zewnętrzna zależność rdzenia, także przechodnia i proc-macro, wymaga wpisu w `core-allowed-external`; testy integracyjne crate'ów rdzenia czytają pliki przez `include_str!` albo z lokalnym `allow` z uzasadnieniem; budżet czasu podaje host, nie rdzeń.
+  - US-107: zakazać `HashMap`/`RandomState` w rdzeniu albo wymusić deterministyczny hasher (ukryta losowość, N-1).
+  - Poza zakresem, do decyzji później: `include_bytes!`/`include_str!`/`env!`/`build.rs` w rdzeniu; allowlista działa po nazwie i obejmuje zależności `cfg(any())`.
