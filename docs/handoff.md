@@ -22,6 +22,10 @@ Uwagi z review i odbioru UX US-004, do zrobienia zanim powstanie pierwsze prawdz
 - `--version` nie pojawia się w `global_options` na poziomie polecenia.
 - Sekcja „Do poprawy przy US-104” w `docs/ux/US-004.md`.
 
+## US-503 Pętla poprawek tłumacza
+
+- Rozważyć pole `applicability` (`certain`/`likely`) w `suggestion`, żeby pętla T-3 mogła sama stosować „did you mean” (odłożone z briefu US-104).
+
 ## US-107 Determinizm
 
 - Kryterium M1 wymaga hasha identycznego natywnie i w WASM: dodać do CI krok, który uruchamia testy rdzenia w WASM (np. `wasm32-wasip1` z runtime albo `wasm-bindgen-test`/`wasmtime`), a nie tylko buduje (uwaga z raportu M0). Uwaga na N-3: runtime WASM i harness testów żyją poza crate'ami rdzenia.
