@@ -6,6 +6,9 @@ Prowadzi orkiestrator. Przy starcie story wszystkie punkty z jej sekcji trafiaj�
 
 - Specyfikacja (§ Arytmetyka) wymaga kontrolowanej arytmetyki i64 bez zawijania: włączyć `clippy::arithmetic_side_effects` w crate'ach rdzenia (decyzja odłożona z review US-001).
 - Literały całkowite ograniczone do 2^53−1, schemat AST w `crates/rs-dsl/schema/ast.schema.json`.
+- Nowe kody z rundy poprawek US-101: E1037 (nazwa dłuższa niż 64 znaki), E2039 (`deal` ze strefy docelowej). Kształt trivia (`property_trivia`, `section_trivia`, `header_comments`, `header_trailing_comment`, `end_comments`) to kontrakt dla JSON Schema i formattera (US-103: `format(parse(x)) == x` bajt w bajt).
+- Obiekty krawędzi `{"name","a","b"}` w §13.3 nie mają pól trivia ani dyskryminatora `node`, choć §4.2 liczy `edge_item` jako deklarację; rozstrzygnąć przy parserze albo w US-201 razem z tabelą krawędzi.
+- Narzędzia testera w `tests/spec/` (Python) pilnują spójności specyfikacji, gramatyki i wektorów RNG aż do powstania parsera; parser z US-102 powinien przejść te same przypadki z `tests/spec/spec_cases.py`.
 
 ## US-104 Walidacja i diagnostyki
 
@@ -19,7 +22,13 @@ Uwagi z review i odbioru UX US-004, do zrobienia zanim powstanie pierwsze prawdz
 - `--version` nie pojawia się w `global_options` na poziomie polecenia.
 - Sekcja „Do poprawy przy US-104” w `docs/ux/US-004.md`.
 
+## US-503 Pętla poprawek tłumacza
+
+- Rozważyć pole `applicability` (`certain`/`likely`) w `suggestion`, żeby pętla T-3 mogła sama stosować „did you mean” (odłożone z briefu US-104).
+
 ## US-107 Determinizm
+
+- Kryterium M1 wymaga hasha identycznego natywnie i w WASM: dodać do CI krok, który uruchamia testy rdzenia w WASM (np. `wasm32-wasip1` z runtime albo `wasm-bindgen-test`/`wasmtime`), a nie tylko buduje (uwaga z raportu M0). Uwaga na N-3: runtime WASM i harness testów żyją poza crate'ami rdzenia.
 
 - Zakazać `HashMap`/`HashSet`/`RandomState` w rdzeniu (clippy.toml) albo wymusić deterministyczny hasher: domyślny hasher bierze entropię z systemu.
 

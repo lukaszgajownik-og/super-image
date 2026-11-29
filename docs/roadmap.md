@@ -70,7 +70,7 @@ Po M2 fuzzer, boty i raport idą równolegle. Raport i cele można budować na b
 
 **Kryterium akceptacji:** 1 000 000 losowych partii daje w silniku i w implementacji referencyjnej identyczne punkty, zajęte trasy i długość partii. Wydajność z N-2 zmierzona.
 
-**Wymagania:** D-11, E-2, E-4, N-1, N-2. **Stories:** US-201 – US-206.
+**Wymagania:** D-11, E-2, E-4, N-1, N-2. **Stories:** US-201 – US-208. US-207 (rozszerzenie specyfikacji DSL) może iść równolegle z M1; dodane po przygotowaniu wspólnego opisu zasad, który wykazał 6 braków DSL v0 blokujących zapis gry.
 
 ### M3 Fuzzer i boty
 
