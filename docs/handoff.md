@@ -6,6 +6,9 @@ Prowadzi orkiestrator. Przy starcie story wszystkie punkty z jej sekcji trafiaj�
 
 - Specyfikacja (§ Arytmetyka) wymaga kontrolowanej arytmetyki i64 bez zawijania: włączyć `clippy::arithmetic_side_effects` w crate'ach rdzenia (decyzja odłożona z review US-001).
 - Literały całkowite ograniczone do 2^53−1, schemat AST w `crates/rs-dsl/schema/ast.schema.json`.
+- Nowe kody z rundy poprawek US-101: E1037 (nazwa dłuższa niż 64 znaki), E2039 (`deal` ze strefy docelowej). Kształt trivia (`property_trivia`, `section_trivia`, `header_comments`, `header_trailing_comment`, `end_comments`) to kontrakt dla JSON Schema i formattera (US-103: `format(parse(x)) == x` bajt w bajt).
+- Obiekty krawędzi `{"name","a","b"}` w §13.3 nie mają pól trivia ani dyskryminatora `node`, choć §4.2 liczy `edge_item` jako deklarację; rozstrzygnąć przy parserze albo w US-201 razem z tabelą krawędzi.
+- Narzędzia testera w `tests/spec/` (Python) pilnują spójności specyfikacji, gramatyki i wektorów RNG aż do powstania parsera; parser z US-102 powinien przejść te same przypadki z `tests/spec/spec_cases.py`.
 
 ## US-104 Walidacja i diagnostyki
 
