@@ -24,6 +24,8 @@ Uwagi z review i odbioru UX US-004, do zrobienia zanim powstanie pierwsze prawdz
 
 ## US-107 Determinizm
 
+- Kryterium M1 wymaga hasha identycznego natywnie i w WASM: dodać do CI krok, który uruchamia testy rdzenia w WASM (np. `wasm32-wasip1` z runtime albo `wasm-bindgen-test`/`wasmtime`), a nie tylko buduje (uwaga z raportu M0). Uwaga na N-3: runtime WASM i harness testów żyją poza crate'ami rdzenia.
+
 - Zakazać `HashMap`/`HashSet`/`RandomState` w rdzeniu (clippy.toml) albo wymusić deterministyczny hasher: domyślny hasher bierze entropię z systemu.
 
 ## US-201 / US-202 Wsiąść do Pociągu

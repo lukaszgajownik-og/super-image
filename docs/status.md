@@ -2,6 +2,15 @@
 
 Aktualizuje orkiestrator po każdym merge'u. Statusy: `todo`, `w toku`, `review`, `zrobione`, `zablokowane`.
 
+## Kamienie
+
+| Kamień | Stan | Gałąź | PR | Raport |
+|---|---|---|---|---|
+| M0 Szkielet | zakończony, kryterium spełnione (CI #6) | `m0-skeleton` | [#1](https://github.com/lukaszgajownik-og/super-image/pull/1) | [M0.md](https://github.com/lukaszgajownik-og/super-image/blob/m0-skeleton/docs/reports/M0.md) |
+| M1 DSL i silnik | w toku | `m1-dsl-engine` | | |
+
+## Stories
+
 | Story | Tytuł | Kamień | Status | Gałąź | Uwagi |
 |---|---|---|---|---|---|
 | US-001 | Workspace z granicami modułów | M0 Szkielet | zrobione | m0-skeleton | APPROVE, PASS, 0 rund poprawek |
