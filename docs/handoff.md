@@ -12,6 +12,10 @@ Prowadzi orkiestrator. Przy starcie story wszystkie punkty z jej sekcji trafiaj�
 
 ## US-104 Walidacja i diagnostyki
 
+- Z US-102: parser zwraca tylko pierwszy błąd (`Result<Program, Diagnostic>`), bez odtwarzania po błędzie — brief US-104 zakłada kilka błędów naraz tylko z walidacji (walidacja rusza, gdy parser nie zgłosił błędu), więc to wystarcza; sprawdzić przy implementacji.
+- Z US-102: nazwy na listach (`choose:`, `rank_by:`, wartości enumów) są w AST stringami bez spanów; E2004/E2025/E2006 wskażą cały węzeł, chyba że specyfikacja rozszerzy AST o spany nazw.
+- Z US-102: główny wątek na Windows ma 1 MiB stosu, a build debug mieści limit głębokości 64 dopiero w 2 MiB — CLI parsuje w wątku z większym stosem (np. 8 MiB).
+
 Uwagi z review i odbioru UX US-004, do zrobienia zanim powstanie pierwsze prawdziwe polecenie:
 - Jedno źródło prawdy o flagach globalnych i ich arności (dziś powielone w `normalize`, `command_index`, `prescan`, `stub_global_flags`, `GLOBAL_OPTIONS` i definicji clap). `prescan` nie konsumuje wartości zaczynającej się od `-` (`--color --json fuzz` ma dać kopertę JSON z E0006).
 - Rejestr poleceń: zamiast `implemented: bool` pola `args` i `run: Option<fn(&Context, &ArgMatches) -> Outcome>`; handler dostaje kontekst z opcjami globalnymi i środowiskiem.
@@ -70,3 +74,8 @@ Uwagi z review i odbioru UX US-004, do zrobienia zanim powstanie pierwsze prawdz
 
 - README: zaktualizować „Stan: przed M0”.
 - Polityka wersji zależności: `=x.y.z` w `[workspace.dependencies]` (US-004) vs zakresy `^` z `Cargo.lock` i `--locked` w CI. Decyzja orkiestratora: przejść na `^` przy pierwszej story, która dodaje zależność do workspace, i opisać w CLAUDE.md.
+
+## US-207 / US-208 Rozszerzenia DSL
+
+- Kolizja numeracji: US-102 dodało E1038 (zbyt głębokie zagnieżdżenie). US-207 przydzieliło E1038–E1040 — przy merge'u US-207 jej kody E1xxx przesuwają się na następne wolne numery (E1039–E1041), wraz z `spec_cases.py` i testami.
+- Fixture `crates/rs-dsl/tests/data/spec_corpus.json` trzeba wygenerować ponownie po zmianie specyfikacji lub `tests/spec`: `python3 -I crates/rs-dsl/tests/spec_corpus.py > crates/rs-dsl/tests/data/spec_corpus.json`.
