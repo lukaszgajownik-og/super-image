@@ -75,7 +75,7 @@ Gałęzie stories (`us-xxx`, `us-xxx-tests`, `ux-us-xxx`) i raportów (`report-m
 
 ## Stories z udziałem Designera UX
 
-US-004 (CLI), US-101 (składnia DSL), US-104 (komunikaty błędów), US-108 (`replay`), US-407 (postęp), US-409 (`goals`), US-410, US-411, US-412 (raport), US-414 (`run`), US-504 (plik pytań), US-505 (`explain`), US-507 (diff zmian).
+US-004 (CLI), US-101 (składnia DSL), US-207 (rozszerzenie składni DSL, odbiór UX po implementacji), US-104 (komunikaty błędów), US-108 (`replay`), US-407 (postęp), US-409 (`goals`), US-410, US-411, US-412 (raport), US-414 (`run`), US-504 (plik pytań), US-505 (`explain`), US-507 (diff zmian).
 
 ## Konwencje
 
