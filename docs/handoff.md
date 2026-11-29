@@ -28,6 +28,15 @@ Uwagi z review i odbioru UX US-004, do zrobienia zanim powstanie pierwsze prawdz
 - Przed startem US-202 orkiestrator przygotowuje wspólny opis zasad (bez kodu i bez DSL): lista komponentów w kolejności id, kolejność setupu, nazwy, kolejność i dziedziny parametrów akcji (§16 specyfikacji). Bez tego implementacja referencyjna nie odtworzy tasowania ani kolejności legalnych akcji.
 - Plansze (`graph`, `grid`), wzorce komponentów, lokomotywy, „brak właściciela” do rozstrzygnięcia w US-201.
 - Wyzwalacz odpalający drugi raz w tej samej jednostce wykonania jest pomijany; ocenić przy przetasowaniu przy dobieraniu wielu kart.
+- Prognoza Designera UX z odbioru US-101 (rozwiązać w DSL przed lub w US-201):
+  1. Tura z wyborem jednej z trzech opcji i dobieraniem dwóch kart: potrzebne pomijanie kroków albo kroki warunkowe (inaczej wymuszony `pass` zawyża metrykę ruchów wymuszonych).
+  2. Nierówna liczba kopii (12 kart na kolor, 14 lokomotyw): lokomotywa jako osobny rodzaj wymaga wzorców komponentów, inaczej `move N from hand` to E2015.
+  3. Komponenty należące do gracza (45 wagonów na gracza): brak `per player` dla tokenów i pól typu `player`.
+  4. Wybór biletów („zachowaj 1–3 z 3”): parametr-podzbiór albo sekwencja akcji.
+  5. Nazwy predeklarowane `draw` i `owner` kolidują ze słownictwem gry; E2006 ma wyjaśniać nazwę predeklarowaną i proponować np. `draw_cards`, `claimed_by`.
+  6. Uzupełnianie rynku i reguła trzech lokomotyw: brak nazwanych bloków instrukcji, więc ten sam blok byłby kopiowany do każdej akcji dobierania.
+  7. Krawędzie planszy: zamiast listy `edge nazwa: a, b` tabela z atrybutami (kolor, długość, podwójność), jeden zapis tej samej rzeczy.
+  8. Ukryte liczniki (punkty z biletów) vs domyślnie publiczne liczniki: decyzja świadoma, bez domyślnej widoczności.
 
 ## US-301+ / US-401+ Fuzzer i symulator
 
