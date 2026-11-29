@@ -3,6 +3,7 @@ name = "rs-dsl"
 description = "Parser, AST, validation and formatter for the Rulesmith rules DSL."
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 publish.workspace = true
 
 [lints]
