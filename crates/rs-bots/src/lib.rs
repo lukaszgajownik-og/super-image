@@ -11,6 +11,7 @@
 
 #![forbid(unsafe_code)]
 // N-8: production code of a core crate must not panic. Tests may.
+// D-4: integer arithmetic is checked, never wrapping (spec section 8.2).
 #![cfg_attr(
     not(test),
     deny(
@@ -19,7 +20,8 @@
         clippy::panic,
         clippy::indexing_slicing,
         clippy::string_slice,
-        clippy::unreachable
+        clippy::unreachable,
+        clippy::arithmetic_side_effects
     )
 )]
 // N-3: no files, network, threads, processes, clocks or host environment.

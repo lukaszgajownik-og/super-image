@@ -70,7 +70,7 @@ Pojedynczy plik testów: `cargo test -p rs-cli --test us002_acceptance`. Testy w
 
 ## Rdzeń: zakazy i linty
 
-- `lib.rs` każdego crate'a rdzenia ma `#![forbid(unsafe_code)]`, poza `cfg(test)` `deny` dla `unwrap_used`, `expect_used`, `panic`, `indexing_slicing`, `string_slice`, `unreachable` (N-8) i `forbid` dla `disallowed_methods`, `disallowed_types`, `disallowed_macros` (N-3). Komplet sprawdza `crates/rs-cli/tests/core_lints.rs`.
+- `lib.rs` każdego crate'a rdzenia ma `#![forbid(unsafe_code)]`, poza `cfg(test)` `deny` dla `unwrap_used`, `expect_used`, `panic`, `indexing_slicing`, `string_slice`, `unreachable` (N-8), `arithmetic_side_effects` (D-4: tylko `checked_*` albo `saturating_*`, specyfikacja 8.2) i `forbid` dla `disallowed_methods`, `disallowed_types`, `disallowed_macros` (N-3). Komplet sprawdza `crates/rs-cli/tests/core_lints.rs`.
 - Zakazy N-3 (pliki, ścieżki, sieć, wątki, procesy, zegar, zmienne środowiska, stdio, `println!`, `thread_local!`) są w `crates/{rs-dsl,rs-engine,rs-bots}/clippy.toml`. To trzy identyczne bajt w bajt kopie, test pilnuje zgodności: zmieniaj wszystkie naraz. `allow-invalid = true` tylko przy ścieżkach `std::os::<platforma>`. Część testów zakazów działa tylko na Windows, czyli tylko w CI.
 - `forbid` znaczy, że lokalne `#[allow]` w kodzie produkcyjnym nie zadziała. Wejście i wyjście robi host (`rs-cli`, `rs-sim`, później front-end webowy) i przekazuje rdzeniowi dane.
 - Budżet czasu (np. MCTS) podaje host: mierzy czas sam i przestaje wołać rdzeń albo przekazuje budżet iteracji. Rdzeń nie czyta zegara. Nie luzuj tego zakazu.
