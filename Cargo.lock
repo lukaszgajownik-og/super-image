@@ -83,6 +83,10 @@ dependencies = [
 [[package]]
 name = "rs-dsl"
 version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "rs-engine"

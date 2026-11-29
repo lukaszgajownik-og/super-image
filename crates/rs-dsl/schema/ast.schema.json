@@ -1,0 +1,3858 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:rulesmith:dsl-0:ast",
+  "title": "Rulesmith DSL v0 AST",
+  "description": "The canonical AST of a Rulesmith rules file (docs/dsl-spec.md, section 13), as produced by rs_dsl::parse and serialised with serde. Every field is present; optional parts are null, [] or {}. `span` may be absent and is not part of AST equality. The AST is syntactic: names are not resolved.",
+  "type": "object",
+  "properties": {
+    "dsl": {
+      "const": 0
+    },
+    "header_comments": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "header_trailing_comment": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "string"
+        }
+      ]
+    },
+    "section_trivia": {
+      "$ref": "#/$defs/section_trivia"
+    },
+    "game": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "name": {
+              "$ref": "#/$defs/name"
+            },
+            "title": {
+              "type": "string"
+            },
+            "doc": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "string"
+                }
+              ]
+            },
+            "assume": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/assume"
+              }
+            },
+            "property_trivia": {
+              "$ref": "#/$defs/property_trivia_game"
+            },
+            "span": {
+              "$ref": "#/$defs/span"
+            }
+          },
+          "required": [
+            "name",
+            "title",
+            "doc",
+            "assume",
+            "property_trivia"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "params": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/param"
+      }
+    },
+    "players": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "min": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "max": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "property_trivia": {
+              "$ref": "#/$defs/property_trivia_players"
+            },
+            "span": {
+              "$ref": "#/$defs/span"
+            }
+          },
+          "required": [
+            "min",
+            "max",
+            "property_trivia"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "components": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/component"
+      }
+    },
+    "board": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/board"
+      }
+    },
+    "zones": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/zone"
+      }
+    },
+    "setup": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/stmt"
+      }
+    },
+    "turn": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "order": {
+              "$ref": "#/$defs/name"
+            },
+            "steps": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/step"
+              }
+            },
+            "property_trivia": {
+              "$ref": "#/$defs/property_trivia_turn"
+            },
+            "span": {
+              "$ref": "#/$defs/span"
+            }
+          },
+          "required": [
+            "order",
+            "steps",
+            "property_trivia"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "actions": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/action"
+      }
+    },
+    "triggers": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/trigger"
+      }
+    },
+    "end": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/condition"
+      }
+    },
+    "scoring": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "final": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/stmt"
+                  }
+                }
+              ]
+            },
+            "rank_by": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/name"
+              },
+              "minItems": 1
+            },
+            "property_trivia": {
+              "$ref": "#/$defs/property_trivia_scoring"
+            },
+            "span": {
+              "$ref": "#/$defs/span"
+            }
+          },
+          "required": [
+            "final",
+            "rank_by",
+            "property_trivia"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "invariants": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/invariant"
+      }
+    },
+    "goals": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/goal"
+      }
+    },
+    "end_comments": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "dsl",
+    "header_comments",
+    "header_trailing_comment",
+    "section_trivia",
+    "game",
+    "params",
+    "players",
+    "components",
+    "board",
+    "zones",
+    "setup",
+    "turn",
+    "actions",
+    "triggers",
+    "end",
+    "scoring",
+    "invariants",
+    "goals",
+    "end_comments"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "name": {
+      "description": "An identifier (section 3.6).",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*$",
+      "maxLength": 64
+    },
+    "span": {
+      "type": "object",
+      "description": "1-based lines and columns in Unicode scalar values, end exclusive. Not part of AST equality.",
+      "properties": {
+        "line": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "column": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "end_line": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "end_column": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": [
+        "line",
+        "column",
+        "end_line",
+        "end_column"
+      ],
+      "additionalProperties": false
+    },
+    "assume": {
+      "type": "object",
+      "description": "One `@assume` line.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^A[1-9][0-9]*$"
+        },
+        "text": {
+          "type": "string"
+        },
+        "span": {
+          "$ref": "#/$defs/span"
+        }
+      },
+      "required": [
+        "id",
+        "text"
+      ],
+      "additionalProperties": false
+    },
+    "property_trivia_entry": {
+      "type": "object",
+      "description": "Trivia of a property.",
+      "properties": {
+        "assume": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/assume"
+          }
+        },
+        "comments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "trailing_comment": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "blank_line_before": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "assume",
+        "comments",
+        "trailing_comment",
+        "blank_line_before"
+      ],
+      "additionalProperties": false
+    },
+    "block_trivia_entry": {
+      "type": "object",
+      "description": "Trivia of a sub-block (`require`, `cost`, `effect`, `final`).",
+      "properties": {
+        "assume": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/assume"
+          }
+        },
+        "comments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "trailing_comment": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "blank_line_before": {
+          "type": "boolean"
+        },
+        "end_comments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "assume",
+        "comments",
+        "trailing_comment",
+        "blank_line_before",
+        "end_comments"
+      ],
+      "additionalProperties": false
+    },
+    "section_trivia_entry": {
+      "type": "object",
+      "description": "Trivia around a section header.",
+      "properties": {
+        "assume": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/assume"
+          }
+        },
+        "comments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "trailing_comment": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "blank_line_before": {
+          "type": "boolean"
+        },
+        "end_comments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "assume",
+        "comments",
+        "trailing_comment",
+        "blank_line_before",
+        "end_comments"
+      ],
+      "additionalProperties": false
+    },
+    "property_trivia_game": {
+      "description": "`property_trivia` of `game`: only keys with non-empty trivia.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "$ref": "#/$defs/property_trivia_entry"
+        }
+      },
+      "additionalProperties": false
+    },
+    "property_trivia_players": {
+      "description": "`property_trivia` of `players`: only keys with non-empty trivia.",
+      "type": "object",
+      "properties": {
+        "count": {
+          "$ref": "#/$defs/property_trivia_entry"
+        }
+      },
+      "additionalProperties": false
+    },
+    "property_trivia_token": {
+      "description": "`property_trivia` of `token`: only keys with non-empty trivia.",
+      "type": "object",
+      "properties": {
+        "copies": {
+          "$ref": "#/$defs/property_trivia_entry"
+        },
+        "start": {
+          "$ref": "#/$defs/property_trivia_entry"
+        }
+      },
+      "additionalProperties": false
+    },
+    "property_trivia_card": {
+      "description": "`property_trivia` of `card`: only keys with non-empty trivia.",
+      "type": "object",
+      "properties": {
+        "copies": {
+          "$ref": "#/$defs/property_trivia_entry"
+        },
+        "start": {
+          "$ref": "#/$defs/property_trivia_entry"
+        }
+      },
+      "additionalProperties": false
+    },
+    "property_trivia_grid": {
+      "description": "`property_trivia` of `grid`: only keys with non-empty trivia.",
+      "type": "object",
+      "properties": {
+        "cell": {
+          "$ref": "#/$defs/property_trivia_entry"
+        },
+        "width": {
+          "$ref": "#/$defs/property_trivia_entry"
+        },
+        "height": {
+          "$ref": "#/$defs/property_trivia_entry"
+        }
+      },
+      "additionalProperties": false
+    },
+    "property_trivia_zone": {
+      "description": "`property_trivia` of `zone`: only keys with non-empty trivia.",
+      "type": "object",
+      "properties": {
+        "visibility": {
+          "$ref": "#/$defs/property_trivia_entry"
+        },
+        "ordered": {
+          "$ref": "#/$defs/property_trivia_entry"
+        }
+      },
+      "additionalProperties": false
+    },
+    "property_trivia_turn": {
+      "description": "`property_trivia` of `turn`: only keys with non-empty trivia.",
+      "type": "object",
+      "properties": {
+        "order": {
+          "$ref": "#/$defs/property_trivia_entry"
+        }
+      },
+      "additionalProperties": false
+    },
+    "property_trivia_step": {
+      "description": "`property_trivia` of `step`: only keys with non-empty trivia.",
+      "type": "object",
+      "properties": {
+        "choose": {
+          "$ref": "#/$defs/property_trivia_entry"
+        }
+      },
+      "additionalProperties": false
+    },
+    "property_trivia_action": {
+      "description": "`property_trivia` of `action`: only keys with non-empty trivia.",
+      "type": "object",
+      "properties": {
+        "require": {
+          "$ref": "#/$defs/block_trivia_entry"
+        },
+        "cost": {
+          "$ref": "#/$defs/block_trivia_entry"
+        },
+        "effect": {
+          "$ref": "#/$defs/block_trivia_entry"
+        }
+      },
+      "additionalProperties": false
+    },
+    "property_trivia_trigger": {
+      "description": "`property_trivia` of `trigger`: only keys with non-empty trivia.",
+      "type": "object",
+      "properties": {
+        "on": {
+          "$ref": "#/$defs/property_trivia_entry"
+        },
+        "when": {
+          "$ref": "#/$defs/property_trivia_entry"
+        },
+        "effect": {
+          "$ref": "#/$defs/block_trivia_entry"
+        }
+      },
+      "additionalProperties": false
+    },
+    "property_trivia_condition": {
+      "description": "`property_trivia` of `condition`: only keys with non-empty trivia.",
+      "type": "object",
+      "properties": {
+        "when": {
+          "$ref": "#/$defs/property_trivia_entry"
+        },
+        "outcome": {
+          "$ref": "#/$defs/property_trivia_entry"
+        }
+      },
+      "additionalProperties": false
+    },
+    "property_trivia_scoring": {
+      "description": "`property_trivia` of `scoring`: only keys with non-empty trivia.",
+      "type": "object",
+      "properties": {
+        "rank_by": {
+          "$ref": "#/$defs/property_trivia_entry"
+        },
+        "final": {
+          "$ref": "#/$defs/block_trivia_entry"
+        }
+      },
+      "additionalProperties": false
+    },
+    "section_trivia": {
+      "description": "Section keyword to the trivia of its header: only sections with non-empty trivia.",
+      "type": "object",
+      "properties": {
+        "game": {
+          "$ref": "#/$defs/section_trivia_entry"
+        },
+        "params": {
+          "$ref": "#/$defs/section_trivia_entry"
+        },
+        "players": {
+          "$ref": "#/$defs/section_trivia_entry"
+        },
+        "components": {
+          "$ref": "#/$defs/section_trivia_entry"
+        },
+        "board": {
+          "$ref": "#/$defs/section_trivia_entry"
+        },
+        "zones": {
+          "$ref": "#/$defs/section_trivia_entry"
+        },
+        "setup": {
+          "$ref": "#/$defs/section_trivia_entry"
+        },
+        "turn": {
+          "$ref": "#/$defs/section_trivia_entry"
+        },
+        "actions": {
+          "$ref": "#/$defs/section_trivia_entry"
+        },
+        "triggers": {
+          "$ref": "#/$defs/section_trivia_entry"
+        },
+        "end": {
+          "$ref": "#/$defs/section_trivia_entry"
+        },
+        "scoring": {
+          "$ref": "#/$defs/section_trivia_entry"
+        },
+        "invariants": {
+          "$ref": "#/$defs/section_trivia_entry"
+        },
+        "goals": {
+          "$ref": "#/$defs/section_trivia_entry"
+        }
+      },
+      "additionalProperties": false
+    },
+    "expr_int": {
+      "type": "object",
+      "properties": {
+        "node": {
+          "const": "int"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "span": {
+          "$ref": "#/$defs/span"
+        }
+      },
+      "required": [
+        "node",
+        "value"
+      ],
+      "additionalProperties": false
+    },
+    "require_int": {
+      "type": "object",
+      "properties": {
+        "node": {
+          "const": "int"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "assume": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/assume"
+          }
+        },
+        "comments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "trailing_comment": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "blank_line_before": {
+          "type": "boolean"
+        },
+        "span": {
+          "$ref": "#/$defs/span"
+        }
+      },
+      "required": [
+        "node",
+        "value",
+        "assume",
+        "comments",
+        "trailing_comment",
+        "blank_line_before"
+      ],
+      "additionalProperties": false
+    },
+    "expr_bool": {
+      "type": "object",
+      "properties": {
+        "node": {
+          "const": "bool"
+        },
+        "value": {
+          "type": "boolean"
+        },
+        "span": {
+          "$ref": "#/$defs/span"
+        }
+      },
+      "required": [
+        "node",
+        "value"
+      ],
+      "additionalProperties": false
+    },
+    "require_bool": {
+      "type": "object",
+      "properties": {
+        "node": {
+          "const": "bool"
+        },
+        "value": {
+          "type": "boolean"
+        },
+        "assume": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/assume"
+          }
+        },
+        "comments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "trailing_comment": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "blank_line_before": {
+          "type": "boolean"
+        },
+        "span": {
+          "$ref": "#/$defs/span"
+        }
+      },
+      "required": [
+        "node",
+        "value",
+        "assume",
+        "comments",
+        "trailing_comment",
+        "blank_line_before"
+      ],
+      "additionalProperties": false
+    },
+    "expr_name": {
+      "type": "object",
+      "properties": {
+        "node": {
+          "const": "name"
+        },
+        "name": {
+          "$ref": "#/$defs/name"
+        },
+        "span": {
+          "$ref": "#/$defs/span"
+        }
+      },
+      "required": [
+        "node",
+        "name"
+      ],
+      "additionalProperties": false
+    },
+    "require_name": {
+      "type": "object",
+      "properties": {
+        "node": {
+          "const": "name"
+        },
+        "name": {
+          "$ref": "#/$defs/name"
+        },
+        "assume": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/assume"
+          }
+        },
+        "comments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "trailing_comment": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "blank_line_before": {
+          "type": "boolean"
+        },
+        "span": {
+          "$ref": "#/$defs/span"
+        }
+      },
+      "required": [
+        "node",
+        "name",
+        "assume",
+        "comments",
+        "trailing_comment",
+        "blank_line_before"
+      ],
+      "additionalProperties": false
+    },
+    "expr_call": {
+      "type": "object",
+      "properties": {
+        "node": {
+          "const": "call"
+        },
+        "callee": {
+          "$ref": "#/$defs/name"
+        },
+        "args": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/expr"
+          }
+        },
+        "span": {
+          "$ref": "#/$defs/span"
+        }
+      },
+      "required": [
+        "node",
+        "callee",
+        "args"
+      ],
+      "additionalProperties": false
+    },
+    "require_call": {
+      "type": "object",
+      "properties": {
+        "node": {
+          "const": "call"
+        },
+        "callee": {
+          "$ref": "#/$defs/name"
+        },
+        "args": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/expr"
+          }
+        },
+        "assume": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/assume"
+          }
+        },
+        "comments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "trailing_comment": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "blank_line_before": {
+          "type": "boolean"
+        },
+        "span": {
+          "$ref": "#/$defs/span"
+        }
+      },
+      "required": [
+        "node",
+        "callee",
+        "args",
+        "assume",
+        "comments",
+        "trailing_comment",
+        "blank_line_before"
+      ],
+      "additionalProperties": false
+    },
+    "expr_comprehension": {
+      "type": "object",
+      "properties": {
+        "node": {
+          "const": "comprehension"
+        },
+        "callee": {
+          "$ref": "#/$defs/name"
+        },
+        "body": {
+          "$ref": "#/$defs/expr"
+        },
+        "var": {
+          "$ref": "#/$defs/name"
+        },
+        "over": {
+          "$ref": "#/$defs/expr"
+        },
+        "span": {
+          "$ref": "#/$defs/span"
+        }
+      },
+      "required": [
+        "node",
+        "callee",
+        "body",
+        "var",
+        "over"
+      ],
+      "additionalProperties": false
+    },
+    "require_comprehension": {
+      "type": "object",
+      "properties": {
+        "node": {
+          "const": "comprehension"
+        },
+        "callee": {
+          "$ref": "#/$defs/name"
+        },
+        "body": {
+          "$ref": "#/$defs/expr"
+        },
+        "var": {
+          "$ref": "#/$defs/name"
+        },
+        "over": {
+          "$ref": "#/$defs/expr"
+        },
+        "assume": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/assume"
+          }
+        },
+        "comments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "trailing_comment": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "blank_line_before": {
+          "type": "boolean"
+        },
+        "span": {
+          "$ref": "#/$defs/span"
+        }
+      },
+      "required": [
+        "node",
+        "callee",
+        "body",
+        "var",
+        "over",
+        "assume",
+        "comments",
+        "trailing_comment",
+        "blank_line_before"
+      ],
+      "additionalProperties": false
+    },
+    "expr_attr": {
+      "type": "object",
+      "properties": {
+        "node": {
+          "const": "attr"
+        },
+        "object": {
+          "$ref": "#/$defs/expr"
+        },
+        "attr": {
+          "$ref": "#/$defs/name"
+        },
+        "span": {
+          "$ref": "#/$defs/span"
+        }
+      },
+      "required": [
+        "node",
+        "object",
+        "attr"
+      ],
+      "additionalProperties": false
+    },
+    "require_attr": {
+      "type": "object",
+      "properties": {
+        "node": {
+          "const": "attr"
+        },
+        "object": {
+          "$ref": "#/$defs/expr"
+        },
+        "attr": {
+          "$ref": "#/$defs/name"
+        },
+        "assume": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/assume"
+          }
+        },
+        "comments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "trailing_comment": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "blank_line_before": {
+          "type": "boolean"
+        },
+        "span": {
+          "$ref": "#/$defs/span"
+        }
+      },
+      "required": [
+        "node",
+        "object",
+        "attr",
+        "assume",
+        "comments",
+        "trailing_comment",
+        "blank_line_before"
+      ],
+      "additionalProperties": false
+    },
+    "expr_unary": {
+      "type": "object",
+      "properties": {
+        "node": {
+          "const": "unary"
+        },
+        "op": {
+          "enum": [
+            "-",
+            "not"
+          ]
+        },
+        "operand": {
+          "$ref": "#/$defs/expr"
+        },
+        "span": {
+          "$ref": "#/$defs/span"
+        }
+      },
+      "required": [
+        "node",
+        "op",
+        "operand"
+      ],
+      "additionalProperties": false
+    },
+    "require_unary": {
+      "type": "object",
+      "properties": {
+        "node": {
+          "const": "unary"
+        },
+        "op": {
+          "enum": [
+            "-",
+            "not"
+          ]
+        },
+        "operand": {
+          "$ref": "#/$defs/expr"
+        },
+        "assume": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/assume"
+          }
+        },
+        "comments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "trailing_comment": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "blank_line_before": {
+          "type": "boolean"
+        },
+        "span": {
+          "$ref": "#/$defs/span"
+        }
+      },
+      "required": [
+        "node",
+        "op",
+        "operand",
+        "assume",
+        "comments",
+        "trailing_comment",
+        "blank_line_before"
+      ],
+      "additionalProperties": false
+    },
+    "expr_binary": {
+      "type": "object",
+      "properties": {
+        "node": {
+          "const": "binary"
+        },
+        "op": {
+          "enum": [
+            "or",
+            "and",
+            "==",
+            "!=",
+            "<",
+            "<=",
+            ">",
+            ">=",
+            "+",
+            "-",
+            "*",
+            "/",
+            "mod"
+          ]
+        },
+        "left": {
+          "$ref": "#/$defs/expr"
+        },
+        "right": {
+          "$ref": "#/$defs/expr"
+        },
+        "span": {
+          "$ref": "#/$defs/span"
+        }
+      },
+      "required": [
+        "node",
+        "op",
+        "left",
+        "right"
+      ],
+      "additionalProperties": false
+    },
+    "require_binary": {
+      "type": "object",
+      "properties": {
+        "node": {
+          "const": "binary"
+        },
+        "op": {
+          "enum": [
+            "or",
+            "and",
+            "==",
+            "!=",
+            "<",
+            "<=",
+            ">",
+            ">=",
+            "+",
+            "-",
+            "*",
+            "/",
+            "mod"
+          ]
+        },
+        "left": {
+          "$ref": "#/$defs/expr"
+        },
+        "right": {
+          "$ref": "#/$defs/expr"
+        },
+        "assume": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/assume"
+          }
+        },
+        "comments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "trailing_comment": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "blank_line_before": {
+          "type": "boolean"
+        },
+        "span": {
+          "$ref": "#/$defs/span"
+        }
+      },
+      "required": [
+        "node",
+        "op",
+        "left",
+        "right",
+        "assume",
+        "comments",
+        "trailing_comment",
+        "blank_line_before"
+      ],
+      "additionalProperties": false
+    },
+    "expr_in_range": {
+      "type": "object",
+      "properties": {
+        "node": {
+          "const": "in_range"
+        },
+        "value": {
+          "$ref": "#/$defs/expr"
+        },
+        "min": {
+          "$ref": "#/$defs/expr"
+        },
+        "max": {
+          "$ref": "#/$defs/expr"
+        },
+        "span": {
+          "$ref": "#/$defs/span"
+        }
+      },
+      "required": [
+        "node",
+        "value",
+        "min",
+        "max"
+      ],
+      "additionalProperties": false
+    },
+    "require_in_range": {
+      "type": "object",
+      "properties": {
+        "node": {
+          "const": "in_range"
+        },
+        "value": {
+          "$ref": "#/$defs/expr"
+        },
+        "min": {
+          "$ref": "#/$defs/expr"
+        },
+        "max": {
+          "$ref": "#/$defs/expr"
+        },
+        "assume": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/assume"
+          }
+        },
+        "comments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "trailing_comment": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "blank_line_before": {
+          "type": "boolean"
+        },
+        "span": {
+          "$ref": "#/$defs/span"
+        }
+      },
+      "required": [
+        "node",
+        "value",
+        "min",
+        "max",
+        "assume",
+        "comments",
+        "trailing_comment",
+        "blank_line_before"
+      ],
+      "additionalProperties": false
+    },
+    "expr_range": {
+      "type": "object",
+      "properties": {
+        "node": {
+          "const": "range"
+        },
+        "min": {
+          "$ref": "#/$defs/expr"
+        },
+        "max": {
+          "$ref": "#/$defs/expr"
+        },
+        "span": {
+          "$ref": "#/$defs/span"
+        }
+      },
+      "required": [
+        "node",
+        "min",
+        "max"
+      ],
+      "additionalProperties": false
+    },
+    "require_range": {
+      "type": "object",
+      "properties": {
+        "node": {
+          "const": "range"
+        },
+        "min": {
+          "$ref": "#/$defs/expr"
+        },
+        "max": {
+          "$ref": "#/$defs/expr"
+        },
+        "assume": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/assume"
+          }
+        },
+        "comments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "trailing_comment": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "blank_line_before": {
+          "type": "boolean"
+        },
+        "span": {
+          "$ref": "#/$defs/span"
+        }
+      },
+      "required": [
+        "node",
+        "min",
+        "max",
+        "assume",
+        "comments",
+        "trailing_comment",
+        "blank_line_before"
+      ],
+      "additionalProperties": false
+    },
+    "expr_paren": {
+      "type": "object",
+      "properties": {
+        "node": {
+          "const": "paren"
+        },
+        "expr": {
+          "$ref": "#/$defs/expr"
+        },
+        "span": {
+          "$ref": "#/$defs/span"
+        }
+      },
+      "required": [
+        "node",
+        "expr"
+      ],
+      "additionalProperties": false
+    },
+    "require_paren": {
+      "type": "object",
+      "properties": {
+        "node": {
+          "const": "paren"
+        },
+        "expr": {
+          "$ref": "#/$defs/expr"
+        },
+        "assume": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/assume"
+          }
+        },
+        "comments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "trailing_comment": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "blank_line_before": {
+          "type": "boolean"
+        },
+        "span": {
+          "$ref": "#/$defs/span"
+        }
+      },
+      "required": [
+        "node",
+        "expr",
+        "assume",
+        "comments",
+        "trailing_comment",
+        "blank_line_before"
+      ],
+      "additionalProperties": false
+    },
+    "expr": {
+      "description": "An expression (section 8), discriminated by `node`.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/expr_int"
+        },
+        {
+          "$ref": "#/$defs/expr_bool"
+        },
+        {
+          "$ref": "#/$defs/expr_name"
+        },
+        {
+          "$ref": "#/$defs/expr_call"
+        },
+        {
+          "$ref": "#/$defs/expr_comprehension"
+        },
+        {
+          "$ref": "#/$defs/expr_attr"
+        },
+        {
+          "$ref": "#/$defs/expr_unary"
+        },
+        {
+          "$ref": "#/$defs/expr_binary"
+        },
+        {
+          "$ref": "#/$defs/expr_in_range"
+        },
+        {
+          "$ref": "#/$defs/expr_range"
+        },
+        {
+          "$ref": "#/$defs/expr_paren"
+        }
+      ]
+    },
+    "require": {
+      "description": "A `require` condition: an expression node with the trivia fields.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/require_int"
+        },
+        {
+          "$ref": "#/$defs/require_bool"
+        },
+        {
+          "$ref": "#/$defs/require_name"
+        },
+        {
+          "$ref": "#/$defs/require_call"
+        },
+        {
+          "$ref": "#/$defs/require_comprehension"
+        },
+        {
+          "$ref": "#/$defs/require_attr"
+        },
+        {
+          "$ref": "#/$defs/require_unary"
+        },
+        {
+          "$ref": "#/$defs/require_binary"
+        },
+        {
+          "$ref": "#/$defs/require_in_range"
+        },
+        {
+          "$ref": "#/$defs/require_range"
+        },
+        {
+          "$ref": "#/$defs/require_paren"
+        }
+      ]
+    },
+    "type": {
+      "description": "`int A to B`, `bool` or a named type.",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "node": {
+              "const": "int_type"
+            },
+            "min": {
+              "$ref": "#/$defs/expr"
+            },
+            "max": {
+              "$ref": "#/$defs/expr"
+            },
+            "span": {
+              "$ref": "#/$defs/span"
+            }
+          },
+          "required": [
+            "node",
+            "min",
+            "max"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "node": {
+              "const": "bool_type"
+            },
+            "span": {
+              "$ref": "#/$defs/span"
+            }
+          },
+          "required": [
+            "node"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "node": {
+              "const": "named_type"
+            },
+            "name": {
+              "$ref": "#/$defs/name"
+            },
+            "span": {
+              "$ref": "#/$defs/span"
+            }
+          },
+          "required": [
+            "node",
+            "name"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "field": {
+      "type": "object",
+      "description": "A card field or an action parameter.",
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/name"
+        },
+        "type": {
+          "$ref": "#/$defs/type"
+        },
+        "span": {
+          "$ref": "#/$defs/span"
+        }
+      },
+      "required": [
+        "name",
+        "type"
+      ],
+      "additionalProperties": false
+    },
+    "zone_ref": {
+      "type": "object",
+      "description": "A zone instance: `z` or `z(key)`.",
+      "properties": {
+        "zone": {
+          "$ref": "#/$defs/name"
+        },
+        "key": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/expr"
+            }
+          ]
+        },
+        "span": {
+          "$ref": "#/$defs/span"
+        }
+      },
+      "required": [
+        "zone",
+        "key"
+      ],
+      "additionalProperties": false
+    },
+    "amount": {
+      "description": "`all` or a number.",
+      "oneOf": [
+        {
+          "const": "all"
+        },
+        {
+          "$ref": "#/$defs/expr"
+        }
+      ]
+    },
+    "stmt_move": {
+      "type": "object",
+      "properties": {
+        "node": {
+          "const": "move"
+        },
+        "amount": {
+          "$ref": "#/$defs/amount"
+        },
+        "from": {
+          "$ref": "#/$defs/zone_ref"
+        },
+        "to": {
+          "$ref": "#/$defs/zone_ref"
+        },
+        "bottom": {
+          "type": "boolean"
+        },
+        "assume": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/assume"
+          }
+        },
+        "comments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "trailing_comment": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "blank_line_before": {
+          "type": "boolean"
+        },
+        "span": {
+          "$ref": "#/$defs/span"
+        }
+      },
+      "required": [
+        "node",
+        "amount",
+        "from",
+        "to",
+        "bottom",
+        "assume",
+        "comments",
+        "trailing_comment",
+        "blank_line_before"
+      ],
+      "additionalProperties": false
+    },
+    "stmt_deal": {
+      "type": "object",
+      "properties": {
+        "node": {
+          "const": "deal"
+        },
+        "amount": {
+          "$ref": "#/$defs/amount"
+        },
+        "from": {
+          "$ref": "#/$defs/zone_ref"
+        },
+        "to": {
+          "$ref": "#/$defs/name"
+        },
+        "assume": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/assume"
+          }
+        },
+        "comments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "trailing_comment": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "blank_line_before": {
+          "type": "boolean"
+        },
+        "span": {
+          "$ref": "#/$defs/span"
+        }
+      },
+      "required": [
+        "node",
+        "amount",
+        "from",
+        "to",
+        "assume",
+        "comments",
+        "trailing_comment",
+        "blank_line_before"
+      ],
+      "additionalProperties": false
+    },
+    "stmt_shuffle": {
+      "type": "object",
+      "properties": {
+        "node": {
+          "const": "shuffle"
+        },
+        "zone": {
+          "$ref": "#/$defs/zone_ref"
+        },
+        "assume": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/assume"
+          }
+        },
+        "comments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "trailing_comment": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "blank_line_before": {
+          "type": "boolean"
+        },
+        "span": {
+          "$ref": "#/$defs/span"
+        }
+      },
+      "required": [
+        "node",
+        "zone",
+        "assume",
+        "comments",
+        "trailing_comment",
+        "blank_line_before"
+      ],
+      "additionalProperties": false
+    },
+    "stmt_let": {
+      "type": "object",
+      "properties": {
+        "node": {
+          "const": "let"
+        },
+        "name": {
+          "$ref": "#/$defs/name"
+        },
+        "value": {
+          "$ref": "#/$defs/expr"
+        },
+        "assume": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/assume"
+          }
+        },
+        "comments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "trailing_comment": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "blank_line_before": {
+          "type": "boolean"
+        },
+        "span": {
+          "$ref": "#/$defs/span"
+        }
+      },
+      "required": [
+        "node",
+        "name",
+        "value",
+        "assume",
+        "comments",
+        "trailing_comment",
+        "blank_line_before"
+      ],
+      "additionalProperties": false
+    },
+    "stmt_let_roll": {
+      "type": "object",
+      "properties": {
+        "node": {
+          "const": "let_roll"
+        },
+        "name": {
+          "$ref": "#/$defs/name"
+        },
+        "min": {
+          "$ref": "#/$defs/expr"
+        },
+        "max": {
+          "$ref": "#/$defs/expr"
+        },
+        "assume": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/assume"
+          }
+        },
+        "comments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "trailing_comment": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "blank_line_before": {
+          "type": "boolean"
+        },
+        "span": {
+          "$ref": "#/$defs/span"
+        }
+      },
+      "required": [
+        "node",
+        "name",
+        "min",
+        "max",
+        "assume",
+        "comments",
+        "trailing_comment",
+        "blank_line_before"
+      ],
+      "additionalProperties": false
+    },
+    "stmt_assign": {
+      "type": "object",
+      "properties": {
+        "node": {
+          "const": "assign"
+        },
+        "target": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "$ref": "#/$defs/name"
+            },
+            "key": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "$ref": "#/$defs/expr"
+                }
+              ]
+            },
+            "span": {
+              "$ref": "#/$defs/span"
+            }
+          },
+          "required": [
+            "name",
+            "key"
+          ],
+          "additionalProperties": false
+        },
+        "op": {
+          "enum": [
+            "=",
+            "+=",
+            "-="
+          ]
+        },
+        "value": {
+          "$ref": "#/$defs/expr"
+        },
+        "assume": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/assume"
+          }
+        },
+        "comments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "trailing_comment": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "blank_line_before": {
+          "type": "boolean"
+        },
+        "span": {
+          "$ref": "#/$defs/span"
+        }
+      },
+      "required": [
+        "node",
+        "target",
+        "op",
+        "value",
+        "assume",
+        "comments",
+        "trailing_comment",
+        "blank_line_before"
+      ],
+      "additionalProperties": false
+    },
+    "stmt_if": {
+      "type": "object",
+      "properties": {
+        "node": {
+          "const": "if"
+        },
+        "branches": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "cond": {
+                "$ref": "#/$defs/expr"
+              },
+              "body": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/stmt"
+                }
+              },
+              "end_comments": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "span": {
+                "$ref": "#/$defs/span"
+              }
+            },
+            "required": [
+              "cond",
+              "body",
+              "end_comments"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 1
+        },
+        "else": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "body": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/stmt"
+                  }
+                },
+                "end_comments": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "span": {
+                  "$ref": "#/$defs/span"
+                }
+              },
+              "required": [
+                "body",
+                "end_comments"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "assume": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/assume"
+          }
+        },
+        "comments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "trailing_comment": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "blank_line_before": {
+          "type": "boolean"
+        },
+        "span": {
+          "$ref": "#/$defs/span"
+        }
+      },
+      "required": [
+        "node",
+        "branches",
+        "else",
+        "assume",
+        "comments",
+        "trailing_comment",
+        "blank_line_before"
+      ],
+      "additionalProperties": false
+    },
+    "stmt_for": {
+      "type": "object",
+      "properties": {
+        "node": {
+          "const": "for"
+        },
+        "var": {
+          "$ref": "#/$defs/name"
+        },
+        "over": {
+          "$ref": "#/$defs/expr"
+        },
+        "body": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/stmt"
+          }
+        },
+        "assume": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/assume"
+          }
+        },
+        "comments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "trailing_comment": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "blank_line_before": {
+          "type": "boolean"
+        },
+        "end_comments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "span": {
+          "$ref": "#/$defs/span"
+        }
+      },
+      "required": [
+        "node",
+        "var",
+        "over",
+        "body",
+        "assume",
+        "comments",
+        "trailing_comment",
+        "blank_line_before",
+        "end_comments"
+      ],
+      "additionalProperties": false
+    },
+    "stmt": {
+      "description": "A statement (section 9), discriminated by `node`.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/stmt_move"
+        },
+        {
+          "$ref": "#/$defs/stmt_deal"
+        },
+        {
+          "$ref": "#/$defs/stmt_shuffle"
+        },
+        {
+          "$ref": "#/$defs/stmt_let"
+        },
+        {
+          "$ref": "#/$defs/stmt_let_roll"
+        },
+        {
+          "$ref": "#/$defs/stmt_assign"
+        },
+        {
+          "$ref": "#/$defs/stmt_if"
+        },
+        {
+          "$ref": "#/$defs/stmt_for"
+        }
+      ]
+    },
+    "param": {
+      "type": "object",
+      "description": "`param name: type = default`.",
+      "properties": {
+        "node": {
+          "const": "param"
+        },
+        "name": {
+          "$ref": "#/$defs/name"
+        },
+        "type": {
+          "$ref": "#/$defs/type"
+        },
+        "default": {
+          "$ref": "#/$defs/expr"
+        },
+        "doc": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "assume": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/assume"
+          }
+        },
+        "comments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "trailing_comment": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "blank_line_before": {
+          "type": "boolean"
+        },
+        "span": {
+          "$ref": "#/$defs/span"
+        }
+      },
+      "required": [
+        "node",
+        "name",
+        "type",
+        "default",
+        "doc",
+        "assume",
+        "comments",
+        "trailing_comment",
+        "blank_line_before"
+      ],
+      "additionalProperties": false
+    },
+    "enum": {
+      "type": "object",
+      "description": "`enum name { a, b }`.",
+      "properties": {
+        "node": {
+          "const": "enum"
+        },
+        "name": {
+          "$ref": "#/$defs/name"
+        },
+        "values": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/name"
+          },
+          "minItems": 1
+        },
+        "doc": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "assume": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/assume"
+          }
+        },
+        "comments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "trailing_comment": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "blank_line_before": {
+          "type": "boolean"
+        },
+        "span": {
+          "$ref": "#/$defs/span"
+        }
+      },
+      "required": [
+        "node",
+        "name",
+        "values",
+        "doc",
+        "assume",
+        "comments",
+        "trailing_comment",
+        "blank_line_before"
+      ],
+      "additionalProperties": false
+    },
+    "token": {
+      "type": "object",
+      "description": "`token name { ... }`.",
+      "properties": {
+        "node": {
+          "const": "token"
+        },
+        "name": {
+          "$ref": "#/$defs/name"
+        },
+        "copies": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/expr"
+            }
+          ]
+        },
+        "start": {
+          "$ref": "#/$defs/zone_ref"
+        },
+        "doc": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "assume": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/assume"
+          }
+        },
+        "comments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "trailing_comment": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "blank_line_before": {
+          "type": "boolean"
+        },
+        "end_comments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "property_trivia": {
+          "$ref": "#/$defs/property_trivia_token"
+        },
+        "span": {
+          "$ref": "#/$defs/span"
+        }
+      },
+      "required": [
+        "node",
+        "name",
+        "copies",
+        "start",
+        "doc",
+        "assume",
+        "comments",
+        "trailing_comment",
+        "blank_line_before",
+        "end_comments",
+        "property_trivia"
+      ],
+      "additionalProperties": false
+    },
+    "card": {
+      "type": "object",
+      "description": "`card name(fields) { ... }`.",
+      "properties": {
+        "node": {
+          "const": "card"
+        },
+        "name": {
+          "$ref": "#/$defs/name"
+        },
+        "fields": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/field"
+          },
+          "minItems": 1
+        },
+        "copies": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/expr"
+            }
+          ]
+        },
+        "start": {
+          "$ref": "#/$defs/zone_ref"
+        },
+        "doc": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "assume": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/assume"
+          }
+        },
+        "comments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "trailing_comment": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "blank_line_before": {
+          "type": "boolean"
+        },
+        "end_comments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "property_trivia": {
+          "$ref": "#/$defs/property_trivia_card"
+        },
+        "span": {
+          "$ref": "#/$defs/span"
+        }
+      },
+      "required": [
+        "node",
+        "name",
+        "fields",
+        "copies",
+        "start",
+        "doc",
+        "assume",
+        "comments",
+        "trailing_comment",
+        "blank_line_before",
+        "end_comments",
+        "property_trivia"
+      ],
+      "additionalProperties": false
+    },
+    "counter": {
+      "type": "object",
+      "description": "`counter name per K: int A to B = D`.",
+      "properties": {
+        "node": {
+          "const": "counter"
+        },
+        "name": {
+          "$ref": "#/$defs/name"
+        },
+        "per": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/name"
+            }
+          ]
+        },
+        "min": {
+          "$ref": "#/$defs/expr"
+        },
+        "max": {
+          "$ref": "#/$defs/expr"
+        },
+        "default": {
+          "$ref": "#/$defs/expr"
+        },
+        "doc": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "assume": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/assume"
+          }
+        },
+        "comments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "trailing_comment": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "blank_line_before": {
+          "type": "boolean"
+        },
+        "span": {
+          "$ref": "#/$defs/span"
+        }
+      },
+      "required": [
+        "node",
+        "name",
+        "per",
+        "min",
+        "max",
+        "default",
+        "doc",
+        "assume",
+        "comments",
+        "trailing_comment",
+        "blank_line_before"
+      ],
+      "additionalProperties": false
+    },
+    "component": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/enum"
+        },
+        {
+          "$ref": "#/$defs/token"
+        },
+        {
+          "$ref": "#/$defs/card"
+        },
+        {
+          "$ref": "#/$defs/counter"
+        }
+      ]
+    },
+    "node_type": {
+      "type": "object",
+      "description": "`node name { a, b }`.",
+      "properties": {
+        "node": {
+          "const": "node_type"
+        },
+        "name": {
+          "$ref": "#/$defs/name"
+        },
+        "values": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/name"
+          },
+          "minItems": 1
+        },
+        "doc": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "assume": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/assume"
+          }
+        },
+        "comments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "trailing_comment": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "blank_line_before": {
+          "type": "boolean"
+        },
+        "span": {
+          "$ref": "#/$defs/span"
+        }
+      },
+      "required": [
+        "node",
+        "name",
+        "values",
+        "doc",
+        "assume",
+        "comments",
+        "trailing_comment",
+        "blank_line_before"
+      ],
+      "additionalProperties": false
+    },
+    "edge": {
+      "type": "object",
+      "description": "One edge `name: a, b`.",
+      "properties": {
+        "node": {
+          "const": "edge"
+        },
+        "name": {
+          "$ref": "#/$defs/name"
+        },
+        "a": {
+          "$ref": "#/$defs/name"
+        },
+        "b": {
+          "$ref": "#/$defs/name"
+        },
+        "doc": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "assume": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/assume"
+          }
+        },
+        "comments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "trailing_comment": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "blank_line_before": {
+          "type": "boolean"
+        },
+        "span": {
+          "$ref": "#/$defs/span"
+        }
+      },
+      "required": [
+        "node",
+        "name",
+        "a",
+        "b",
+        "doc",
+        "assume",
+        "comments",
+        "trailing_comment",
+        "blank_line_before"
+      ],
+      "additionalProperties": false
+    },
+    "edge_type": {
+      "type": "object",
+      "description": "`edge name { ... }`.",
+      "properties": {
+        "node": {
+          "const": "edge_type"
+        },
+        "name": {
+          "$ref": "#/$defs/name"
+        },
+        "edges": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/edge"
+          }
+        },
+        "doc": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "assume": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/assume"
+          }
+        },
+        "comments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "trailing_comment": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "blank_line_before": {
+          "type": "boolean"
+        },
+        "end_comments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "span": {
+          "$ref": "#/$defs/span"
+        }
+      },
+      "required": [
+        "node",
+        "name",
+        "edges",
+        "doc",
+        "assume",
+        "comments",
+        "trailing_comment",
+        "blank_line_before",
+        "end_comments"
+      ],
+      "additionalProperties": false
+    },
+    "graph": {
+      "type": "object",
+      "description": "`graph name { ... }`.",
+      "properties": {
+        "node": {
+          "const": "graph"
+        },
+        "name": {
+          "$ref": "#/$defs/name"
+        },
+        "nodes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/node_type"
+          },
+          "minItems": 1
+        },
+        "edges": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/edge_type"
+          }
+        },
+        "doc": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "assume": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/assume"
+          }
+        },
+        "comments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "trailing_comment": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "blank_line_before": {
+          "type": "boolean"
+        },
+        "end_comments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "span": {
+          "$ref": "#/$defs/span"
+        }
+      },
+      "required": [
+        "node",
+        "name",
+        "nodes",
+        "edges",
+        "doc",
+        "assume",
+        "comments",
+        "trailing_comment",
+        "blank_line_before",
+        "end_comments"
+      ],
+      "additionalProperties": false
+    },
+    "grid": {
+      "type": "object",
+      "description": "`grid name { cell c  width: w  height: h }`.",
+      "properties": {
+        "node": {
+          "const": "grid"
+        },
+        "name": {
+          "$ref": "#/$defs/name"
+        },
+        "cell": {
+          "$ref": "#/$defs/name"
+        },
+        "width": {
+          "$ref": "#/$defs/expr"
+        },
+        "height": {
+          "$ref": "#/$defs/expr"
+        },
+        "doc": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "assume": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/assume"
+          }
+        },
+        "comments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "trailing_comment": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "blank_line_before": {
+          "type": "boolean"
+        },
+        "end_comments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "property_trivia": {
+          "$ref": "#/$defs/property_trivia_grid"
+        },
+        "span": {
+          "$ref": "#/$defs/span"
+        }
+      },
+      "required": [
+        "node",
+        "name",
+        "cell",
+        "width",
+        "height",
+        "doc",
+        "assume",
+        "comments",
+        "trailing_comment",
+        "blank_line_before",
+        "end_comments",
+        "property_trivia"
+      ],
+      "additionalProperties": false
+    },
+    "board": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/graph"
+        },
+        {
+          "$ref": "#/$defs/grid"
+        }
+      ]
+    },
+    "zone": {
+      "type": "object",
+      "description": "`zone name per K { ... }`.",
+      "properties": {
+        "node": {
+          "const": "zone"
+        },
+        "name": {
+          "$ref": "#/$defs/name"
+        },
+        "per": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/name"
+            }
+          ]
+        },
+        "visibility": {
+          "$ref": "#/$defs/name"
+        },
+        "ordered": {
+          "type": "boolean"
+        },
+        "doc": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "assume": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/assume"
+          }
+        },
+        "comments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "trailing_comment": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "blank_line_before": {
+          "type": "boolean"
+        },
+        "end_comments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "property_trivia": {
+          "$ref": "#/$defs/property_trivia_zone"
+        },
+        "span": {
+          "$ref": "#/$defs/span"
+        }
+      },
+      "required": [
+        "node",
+        "name",
+        "per",
+        "visibility",
+        "ordered",
+        "doc",
+        "assume",
+        "comments",
+        "trailing_comment",
+        "blank_line_before",
+        "end_comments",
+        "property_trivia"
+      ],
+      "additionalProperties": false
+    },
+    "step": {
+      "type": "object",
+      "description": "`step name { choose: a, b }`.",
+      "properties": {
+        "node": {
+          "const": "step"
+        },
+        "name": {
+          "$ref": "#/$defs/name"
+        },
+        "choose": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/name"
+          },
+          "minItems": 1
+        },
+        "doc": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "assume": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/assume"
+          }
+        },
+        "comments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "trailing_comment": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "blank_line_before": {
+          "type": "boolean"
+        },
+        "end_comments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "property_trivia": {
+          "$ref": "#/$defs/property_trivia_step"
+        },
+        "span": {
+          "$ref": "#/$defs/span"
+        }
+      },
+      "required": [
+        "node",
+        "name",
+        "choose",
+        "doc",
+        "assume",
+        "comments",
+        "trailing_comment",
+        "blank_line_before",
+        "end_comments",
+        "property_trivia"
+      ],
+      "additionalProperties": false
+    },
+    "action": {
+      "type": "object",
+      "description": "`action name(params) { ... }`.",
+      "properties": {
+        "node": {
+          "const": "action"
+        },
+        "name": {
+          "$ref": "#/$defs/name"
+        },
+        "params": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/field"
+          }
+        },
+        "require": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/require"
+          }
+        },
+        "cost": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/stmt"
+              }
+            }
+          ]
+        },
+        "effect": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/stmt"
+              }
+            }
+          ]
+        },
+        "doc": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "assume": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/assume"
+          }
+        },
+        "comments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "trailing_comment": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "blank_line_before": {
+          "type": "boolean"
+        },
+        "end_comments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "property_trivia": {
+          "$ref": "#/$defs/property_trivia_action"
+        },
+        "span": {
+          "$ref": "#/$defs/span"
+        }
+      },
+      "required": [
+        "node",
+        "name",
+        "params",
+        "require",
+        "cost",
+        "effect",
+        "doc",
+        "assume",
+        "comments",
+        "trailing_comment",
+        "blank_line_before",
+        "end_comments",
+        "property_trivia"
+      ],
+      "additionalProperties": false
+    },
+    "trigger": {
+      "type": "object",
+      "description": "`trigger name per K { ... }`.",
+      "properties": {
+        "node": {
+          "const": "trigger"
+        },
+        "name": {
+          "$ref": "#/$defs/name"
+        },
+        "per": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/name"
+            }
+          ]
+        },
+        "on": {
+          "type": "object",
+          "properties": {
+            "event": {
+              "$ref": "#/$defs/name"
+            },
+            "zone": {
+              "$ref": "#/$defs/zone_ref"
+            },
+            "span": {
+              "$ref": "#/$defs/span"
+            }
+          },
+          "required": [
+            "event",
+            "zone"
+          ],
+          "additionalProperties": false
+        },
+        "when": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/expr"
+            }
+          ]
+        },
+        "effect": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/stmt"
+          }
+        },
+        "doc": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "assume": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/assume"
+          }
+        },
+        "comments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "trailing_comment": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "blank_line_before": {
+          "type": "boolean"
+        },
+        "end_comments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "property_trivia": {
+          "$ref": "#/$defs/property_trivia_trigger"
+        },
+        "span": {
+          "$ref": "#/$defs/span"
+        }
+      },
+      "required": [
+        "node",
+        "name",
+        "per",
+        "on",
+        "when",
+        "effect",
+        "doc",
+        "assume",
+        "comments",
+        "trailing_comment",
+        "blank_line_before",
+        "end_comments",
+        "property_trivia"
+      ],
+      "additionalProperties": false
+    },
+    "condition": {
+      "type": "object",
+      "description": "`condition name per K { ... }`.",
+      "properties": {
+        "node": {
+          "const": "condition"
+        },
+        "name": {
+          "$ref": "#/$defs/name"
+        },
+        "per": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/name"
+            }
+          ]
+        },
+        "when": {
+          "$ref": "#/$defs/expr"
+        },
+        "outcome": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "$ref": "#/$defs/name"
+            },
+            "player": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "$ref": "#/$defs/expr"
+                }
+              ]
+            },
+            "span": {
+              "$ref": "#/$defs/span"
+            }
+          },
+          "required": [
+            "kind",
+            "player"
+          ],
+          "additionalProperties": false
+        },
+        "doc": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "assume": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/assume"
+          }
+        },
+        "comments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "trailing_comment": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "blank_line_before": {
+          "type": "boolean"
+        },
+        "end_comments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "property_trivia": {
+          "$ref": "#/$defs/property_trivia_condition"
+        },
+        "span": {
+          "$ref": "#/$defs/span"
+        }
+      },
+      "required": [
+        "node",
+        "name",
+        "per",
+        "when",
+        "outcome",
+        "doc",
+        "assume",
+        "comments",
+        "trailing_comment",
+        "blank_line_before",
+        "end_comments",
+        "property_trivia"
+      ],
+      "additionalProperties": false
+    },
+    "invariant": {
+      "type": "object",
+      "description": "`invariant name: e`.",
+      "properties": {
+        "node": {
+          "const": "invariant"
+        },
+        "name": {
+          "$ref": "#/$defs/name"
+        },
+        "expr": {
+          "$ref": "#/$defs/expr"
+        },
+        "doc": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "assume": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/assume"
+          }
+        },
+        "comments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "trailing_comment": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "blank_line_before": {
+          "type": "boolean"
+        },
+        "span": {
+          "$ref": "#/$defs/span"
+        }
+      },
+      "required": [
+        "node",
+        "name",
+        "expr",
+        "doc",
+        "assume",
+        "comments",
+        "trailing_comment",
+        "blank_line_before"
+      ],
+      "additionalProperties": false
+    },
+    "goal_value": {
+      "type": "object",
+      "description": "`-5`, `55%` or `3pp`.",
+      "properties": {
+        "value": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "unit": {
+          "enum": [
+            null,
+            "percent",
+            "pp"
+          ]
+        },
+        "span": {
+          "$ref": "#/$defs/span"
+        }
+      },
+      "required": [
+        "value",
+        "unit"
+      ],
+      "additionalProperties": false
+    },
+    "goal": {
+      "type": "object",
+      "description": "`goal name: metric op value` or `goal name: metric in min to max`.",
+      "properties": {
+        "node": {
+          "const": "goal"
+        },
+        "name": {
+          "$ref": "#/$defs/name"
+        },
+        "metric": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "$ref": "#/$defs/name"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "oneOf": [
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "$ref": "#/$defs/name"
+                      }
+                    ]
+                  },
+                  "value": {
+                    "oneOf": [
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "$ref": "#/$defs/name"
+                      },
+                      {
+                        "$ref": "#/$defs/goal_value"
+                      }
+                    ]
+                  },
+                  "span": {
+                    "$ref": "#/$defs/span"
+                  }
+                },
+                "required": [
+                  "name",
+                  "value"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "span": {
+              "$ref": "#/$defs/span"
+            }
+          },
+          "required": [
+            "name",
+            "args"
+          ],
+          "additionalProperties": false
+        },
+        "op": {
+          "enum": [
+            "==",
+            "!=",
+            "<",
+            "<=",
+            ">",
+            ">=",
+            "in"
+          ]
+        },
+        "value": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/goal_value"
+            }
+          ]
+        },
+        "min": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/goal_value"
+            }
+          ]
+        },
+        "max": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/goal_value"
+            }
+          ]
+        },
+        "doc": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "assume": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/assume"
+          }
+        },
+        "comments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "trailing_comment": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "blank_line_before": {
+          "type": "boolean"
+        },
+        "span": {
+          "$ref": "#/$defs/span"
+        }
+      },
+      "required": [
+        "node",
+        "name",
+        "metric",
+        "op",
+        "value",
+        "min",
+        "max",
+        "doc",
+        "assume",
+        "comments",
+        "trailing_comment",
+        "blank_line_before"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

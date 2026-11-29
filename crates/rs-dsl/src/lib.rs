@@ -8,6 +8,23 @@
 //! by `crates/rs-cli/tests/core_lints.rs`. The list of core crates and of the
 //! external crates they may use is `[workspace.metadata.rulesmith]` in the
 //! root `Cargo.toml`.
+//!
+//! # Parsing
+//!
+//! [`parse`] reads the text syntax of `docs/dsl-spec.md` (sections 3 - 5)
+//! and returns the canonical AST of section 13, a [`Program`]. Serialised
+//! with serde (for example `serde_json::to_string(&program)`), it is the JSON
+//! AST that [`AST_SCHEMA`] describes. Errors are [`Diagnostic`]s with a code
+//! `E1001` - `E1038` of section 15.1, a span and a help line; the parser
+//! stops at the first one.
+//!
+//! ```
+//! let program = rs_dsl::parse("dsl 0\n\nplayers {\n  count: 2\n}\n").unwrap();
+//! assert_eq!(program.players.map(|p| p.max), Some(2));
+//!
+//! let error = rs_dsl::parse("dsl 1\n").unwrap_err();
+//! assert_eq!(error.code, rs_dsl::Code::E1001);
+//! ```
 
 #![forbid(unsafe_code)]
 // N-8: production code of a core crate must not panic. Tests may.
@@ -35,3 +52,38 @@
         clippy::disallowed_macros
     )
 )]
+
+pub mod ast;
+mod diagnostic;
+mod lexer;
+mod parser;
+mod span;
+
+pub use ast::Program;
+pub use diagnostic::{Code, Diagnostic};
+pub use parser::MAX_DEPTH;
+pub use span::Span;
+
+/// The language version this crate reads (D-9, section 3.2).
+pub const DSL_VERSION: u64 = 0;
+
+/// JSON Schema (draft 2020-12) of the AST that [`parse`] returns, serialised
+/// with serde (section 13 of the spec).
+pub const AST_SCHEMA: &str = include_str!("../schema/ast.schema.json");
+
+/// Parses the text of a `.rsm` file.
+///
+/// A byte order mark is ignored and CRLF is read as LF (section 3.1).
+/// An unknown language version is `E1001` and a missing header `E1002`;
+/// after them nothing else is read (section 3.2).
+pub fn parse(source: &str) -> Result<Program, Diagnostic> {
+    let text = lexer::normalize(source);
+    lexer::check_header(&text)?;
+    let tokens = lexer::lex(&text)?;
+    parser::parse_tokens(tokens)
+}
+
+/// Parses the bytes of a `.rsm` file; invalid UTF-8 is `E1003`.
+pub fn parse_bytes(source: &[u8]) -> Result<Program, Diagnostic> {
+    parse(lexer::decode(source)?)
+}

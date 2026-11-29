@@ -56,3 +56,10 @@ forbidden-for-core = ["rs-cli", "rs-report", "rs-translate", "rs-sim"]
 # in the same change that adds the dependency. Dev-dependencies of core
 # crates are not restricted, they never reach the browser build.
 [workspace.metadata.rulesmith.core-allowed-external]
+serde = "rs-dsl: the AST is serialised to and read from the canonical JSON of the spec (D-5, section 13); derive only, no I/O"
+serde_core = "rs-dsl: the core traits of serde, which serde re-exports"
+serde_derive = "rs-dsl: proc macro behind serde's derive for the AST types; runs at compile time only"
+proc-macro2 = "rs-dsl: needed by serde_derive at compile time"
+quote = "rs-dsl: needed by serde_derive at compile time"
+syn = "rs-dsl: needed by serde_derive at compile time"
+unicode-ident = "rs-dsl: needed by proc-macro2 and syn at compile time"
