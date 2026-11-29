@@ -78,3 +78,10 @@ Wpisy dopisuje orkiestrator przy każdym merge'u story. Źródło dla raportu Re
 - Rundy poprawek: 1.
 - Nowe kody: E5001 (nie można zapisać wyniku na stdout, kod 5).
 - Przekazane dalej (US-104): rejestr poleceń z `args`/`run`, `ExitStatus` jawnie w błędzie parsowania, `emit` poza `catch_unwind`, hook paniki per wątek (US-301/US-401), polityka `=x.y.z`, skaner flag rozszerzyć o flagi poleceń z wartością, podwójny wpis `serde_json` w `crates/rs-cli/Cargo.toml`.
+
+## Kryterium kamienia M0
+
+- Pierwsze sprawdzenie (CI #4, `39790ca`): FAIL. Na Windows padł `us004_long_and_many_arguments` — test podawał linię poleceń ~190 000 znaków, a Windows przyjmuje najwyżej 32 767 (`CreateProcessW`, błąd 206). Przez to na Windows nie uruchomiły się jeszcze binarki `us004_cli`, `us005_*`, `workspace_layout` i krok WASM. Błąd testu, nie kodu produkcyjnego.
+- Poprawka testera: `f4dbdf3` (rozmiary zależne od systemu plus test, który na każdym systemie sprawdza, że rozmiary windowsowe mieszczą się w limicie).
+- Wniosek procesowy: rola Testera dostała regułę o przenośności testów (lokalna bramka działa tylko na Linuksie).
+- Drugie sprawdzenie (CI #6, `908c991`): PASS na trzech systemach; Linux 237, macOS 234, Windows 232 testów, 0 czerwonych i 0 pominiętych (różnice z testów `cfg` tylko dla wybranych systemów). Szczegóły w `M0-criterion.md`.
