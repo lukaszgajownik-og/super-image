@@ -63,3 +63,18 @@ Wpisy dopisuje orkiestrator przy każdym merge'u story. Źródło dla raportu Re
   - `games/nim`, `games/war`, `games/ticket-to-ride` opisane jak istniejące (test akceptuje je przez listę PLANNED; usunąć z listy, gdy powstaną).
   - Kody wyjścia w CLAUDE.md dublują brief US-004 (tester dodał test zgodności, więc rozjazd zostanie wykryty).
   - `python3 -I` pomija user site-packages: PyYAML musi być systemowy albo w venv.
+
+## US-004 Pusty CLI
+
+- Commity: `687fdb1` (implementacja), `5c2d773` (testy akceptacyjne testera), `a58cf9e` (runda poprawek); brief UX `33672d3`, aktualizacja briefu `8b1fd51`.
+- Review: APPROVE w pierwszej rundzie, 0 blocker, 0 major, 8 minor (część zrobiona w rundzie poprawek: hook testowy paniki tylko w debug, jedno źródło prawdy o flagach globalnych, logika `owner` w E0008).
+- UX: ACCEPT, 4 minor (brzmienie E0008, `--color --json`, sugestie bez wielkości liter, `--version` w `global_options` polecenia) — wszystkie zrobione w rundzie poprawek; brief zaktualizowany pod zaakceptowane odstępstwa (E0007, E0008, pierwszeństwo kodu 69, `milestone` zamiast `story`, `--quiet` nie wycisza pomocy i wersji).
+- Testy: FAIL w pierwszej rundzie, 36 testów czarnej skrzynki testera, 6 czerwonych:
+  1. [major] `--json` przepadało po `--color` bez wartości (prescan brał `--json` za wartość);
+  2. [major] „did you mean” wskazywało najmniej podobne polecenie;
+  3. nieudany zapis na stdout (`/dev/full`) kończył się kodem 0;
+  4. E0008 przepuszczało tekst clapa i zastępowało E0004/E0001 (`--json=true`, nie-UTF-8).
+  Dodatkowo: wstrzykiwanie znaków sterujących terminala w komunikatach. Po poprawkach wszystkie 36 testów przechodzi; w dwóch testach testera zmieniono po jednej rzeczy wymuszonej przez poprawki (tekst help E9001 ≤80 kolumn, `ignore` testów paniki w release).
+- Rundy poprawek: 1.
+- Nowe kody: E5001 (nie można zapisać wyniku na stdout, kod 5).
+- Przekazane dalej (US-104): rejestr poleceń z `args`/`run`, `ExitStatus` jawnie w błędzie parsowania, `emit` poza `catch_unwind`, hook paniki per wątek (US-301/US-401), polityka `=x.y.z`, skaner flag rozszerzyć o flagi poleceń z wartością, podwójny wpis `serde_json` w `crates/rs-cli/Cargo.toml`.
