@@ -11,6 +11,7 @@ Stories z [user-stories.md](user-stories.md) realizuje zespół subagentów prow
 | Reviewer | `reviewer.md` | Niezależny review diffu bez raportu implementera. Werdykt APPROVE albo CHANGES | Nie |
 | Tester | `tester.md` | Testy akceptacyjne jako czarna skrzynka, pełna bramka, kryteria kamieni. Werdykt PASS albo FAIL | Tylko testy, na gałęzi `us-xxx-tests` |
 | Designer UX | `ux-designer.md` | Brief UX przed implementacją i odbiór UX po niej, tylko w stories z interfejsem | Tylko `docs/ux/`, na gałęzi `ux-us-xxx` |
+| Reporter | `reporter.md` | Po kamieniu: raport z testów, CI i weryfikacji oraz podsumowanie, co powstało | Tylko `docs/reports/`, na gałęzi `report-mx` |
 
 Wszyscy agenci używają modelu Opus.
 
@@ -22,8 +23,9 @@ Wszyscy agenci używają modelu Opus.
 4. **Weryfikacja równolegle:** Reviewer ocenia diff, Tester pisze testy akceptacyjne na `us-xxx-tests` i uruchamia bramkę. W stories z interfejsem dochodzi odbiór UX.
 5. **Poprawki.** Uwagi `blocker`/`major`, czerwone testy i uwagi UX `major` wracają do tego samego implementera. Po poprawkach weryfikują je ponownie ci, którzy je zgłosili.
 6. **Eskalacja.** Po 3 nieudanych rundach orkiestrator rozstrzyga sam albo zostawia story jako zablokowaną z opisem problemu w statusie.
-7. **Merge.** `us-xxx` i `us-xxx-tests` trafiają do gałęzi kamienia (`--no-ff`). Orkiestrator uruchamia bramkę na gałęzi kamienia i pushuje ją.
-8. **Koniec kamienia.** Tester w trybie kamienia sprawdza kryterium z [roadmap.md](roadmap.md). Orkiestrator otwiera PR kamienia do `main` z raportem kryterium i przechodzi dalej bez czekania.
+7. **Merge.** `us-xxx` i `us-xxx-tests` trafiają do gałęzi kamienia (`--no-ff`). Orkiestrator dopisuje wpis do dziennika `docs/reports/Mx-log.md` (werdykty, liczba rund, niezałatwione uwagi minor, odstępstwa), uruchamia bramkę na gałęzi kamienia i pushuje ją.
+8. **Kryterium kamienia.** Tester w trybie kamienia sprawdza kryterium z [roadmap.md](roadmap.md) i zapisuje wynik w `docs/reports/Mx-criterion.md`.
+9. **Raport kamienia.** Reporter pisze `docs/reports/Mx.md`: podsumowanie, co zostało zaimplementowane, wyniki testów, CI, dług i wnioski. Orkiestrator merguje raport, otwiera PR kamienia do `main` z raportem jako opisem i przechodzi dalej bez czekania.
 
 ## Bramka jakości
 
@@ -56,7 +58,7 @@ CI na GitHubie uruchamia to samo na Linuksie, macOS i Windowsie (US-003).
 | `m4-metrics-report` | `m2-ticket-to-ride` | M4, z merge'em `m3-fuzzer-bots`, gdy story potrzebuje botów lub fuzzera |
 | `m5-translator` | `m4-metrics-report` (po scaleniu M3) | M5 i US-511 |
 
-Gałęzie stories (`us-xxx`, `us-xxx-tests`, `ux-us-xxx`) są lokalne. Na GitHub trafiają gałęzie kamieni i PR kamienia do `main`.
+Gałęzie stories (`us-xxx`, `us-xxx-tests`, `ux-us-xxx`) i raportów (`report-mx`) są lokalne. Na GitHub trafiają gałęzie kamieni i PR kamienia do `main`.
 
 ## Stories z udziałem Designera UX
 
