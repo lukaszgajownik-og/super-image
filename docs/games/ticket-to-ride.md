@@ -684,3 +684,12 @@ Kolejność kanoniczna biletów; id komponentu z §3.2.
 | 27 | 137 | `oklahoma_city_sault_st_marie` | `oklahoma_city` | `sault_st_marie` | 9 |
 | 28 | 138 | `phoenix_portland` | `phoenix` | `portland` | 11 |
 | 29 | 139 | `santa_fe_vancouver` | `santa_fe` | `vancouver` | 13 |
+
+## Rozstrzygnięcia orkiestratora
+
+1. Kontrakt dostaje nazwany parametr liczby kart dobieranych w turze (domyślnie 2), bo kryterium M4 sprawdza wariant „dobierz 3 karty zamiast 2”. Obie implementacje go obsługują; test różnicowy w US-203 sprawdza wartość domyślną, a wariant co najmniej na próbce.
+2. Lista legalnych akcji ponad 1000 pozycji przy dużej ręce jest na razie akceptowana. Wpływ na wydajność mierzy US-205, na boty US-311+; zmiana kodowania zapłaty byłaby zmianą kontraktu dla obu implementacji naraz.
+3. Tura otwierająca z sekwencyjnym wyborem biletów (zamiast równoczesnego) jest przyjęta.
+4. Braki DSL v0 z części 4 rozwiązuje nowa story US-207 (specyfikacja) i US-208 (implementacja), przed US-201.
+5. Dane mapy spisano bez egzemplarza gry. Przed publikacją czegokolwiek autor porównuje je z oryginałem; do tego czasu wewnętrzna spójność danych jest ważniejsza niż zgodność z oryginałem.
+6. Skrypty, którymi policzono wektory kontrolne, są w `tests/spec/ttr_contract/` (zakaz czytania dla sesji US-202).
