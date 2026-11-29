@@ -16,3 +16,17 @@ Wpisy dopisuje orkiestrator przy każdym merge'u story. Źródło dla raportu Re
   - Linty rdzenia są atrybutami w `lib.rs`, nowy crate rdzenia może je pominąć → US-002.
   - Test implementera porównuje dosłowny tekst `members = ["crates/*"]` → US-002 (sprawdzenie przez `cargo metadata`).
   - README mówi „przed M0” → aktualizacja przy zamknięciu M0.
+
+## US-003 CI na trzech systemach i WASM
+
+- Commity: `416c120` (implementacja), `0ff47af` (testy akceptacyjne testera).
+- Review: APPROVE w pierwszej rundzie, 0 blocker, 0 major, 4 minor.
+- Testy: PASS, 15 testów implementera i 10 testów testera oraz skrypt `tests/ci/check_workflow.py` (PyYAML, uruchamia kroki workflow lokalnie). Tester sprawdził, że testy łapią celowe usterki (brak `eol=lf`, rozbieżny `rust-version`).
+- UX: nie dotyczy.
+- Rundy poprawek: 0.
+- Załatwione uwagi z US-001: przypięty toolchain 1.97.0, `rust-version` dziedziczone przez wszystkie crate'y.
+- Decyzja orkiestratora: `cancel-in-progress: true` zostaje. Pośredni commit wypchnięty razem z nowszym może nie mieć własnego przebiegu CI, ale każdy stan gałęzi kamienia po merge'u ma.
+- Niezałatwione uwagi minor:
+  - Testy tekstowe workflow są kruche: dosłowne `rustup toolchain install ||`, `branches: ["**"]`, liczenie `timeout-minutes` także na poziomie kroków, tautologiczna pętla w teście WASM (`us003_ci.rs`).
+  - Krok WASM nie wykrywa użycia `std::fs`/`std::thread` (kompilują się na wasm32); pilnuje tego US-002.
+  - `actionlint` niedostępny lokalnie; brak sprawdzenia wyrażeń `${{ }}`.

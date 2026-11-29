@@ -1,0 +1,12 @@
+# Check out every text file with LF line endings on every platform, so that
+# `cargo fmt --check` and tests that read files behave the same on Windows
+# as on Linux and macOS (US-003, N-10).
+* text=auto eol=lf
+
+# Never convert binary files.
+*.png binary
+*.jpg binary
+*.gif binary
+*.ico binary
+*.wasm binary
+*.pdf binary

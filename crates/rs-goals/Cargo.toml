@@ -3,6 +3,7 @@ name = "rs-goals"
 description = "Goals as tests: assertions on simulation metrics."
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 publish.workspace = true
 
 [lints]
