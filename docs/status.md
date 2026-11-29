@@ -6,10 +6,10 @@ Aktualizuje orkiestrator po każdym merge'u. Statusy: `todo`, `w toku`, `review`
 |---|---|---|---|---|---|
 | US-001 | Workspace z granicami modułów | M0 Szkielet | zrobione | m0-skeleton | APPROVE, PASS, 0 rund poprawek |
 | US-002 | Test granic modułów | M0 Szkielet | w toku | us-002 | Implementer |
-| US-003 | CI na trzech systemach i WASM | M0 Szkielet | w toku | us-003 | Implementer |
-| US-004 | Pusty CLI | M0 Szkielet | w toku | ux-us-004-101 | Brief UX |
+| US-003 | CI na trzech systemach i WASM | M0 Szkielet | review | us-003 | APPROVE, testy w toku |
+| US-004 | Pusty CLI | M0 Szkielet | w toku | us-004 | Brief UX gotowy, Implementer |
 | US-005 | CLAUDE.md i zasady pracy agentów | M0 Szkielet | todo | | |
-| US-101 | Specyfikacja DSL v0 | M1 DSL i silnik | w toku | ux-us-004-101 | Brief UX składni |
+| US-101 | Specyfikacja DSL v0 | M1 DSL i silnik | w toku | us-101 | Brief UX gotowy, Implementer |
 | US-102 | Parser i AST w JSON | M1 DSL i silnik | todo | | |
 | US-103 | Formatter | M1 DSL i silnik | todo | | |
 | US-104 | Walidacja statyczna i komunikaty błędów | M1 DSL i silnik | todo | | |
