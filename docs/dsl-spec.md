@@ -39,27 +39,20 @@ Contents:
 
 ## 2. Syntax at a glance
 
-Fragments of every v0 construct, grouped by section. This is a cheat sheet, not one valid file: in a file, each fragment sits inside its section block, and sections come in the order shown.
+Fragments of every v0 construct in canonical form. This is a cheat sheet, not one valid file: in a file, each fragment sits inside its section block (`params { ... }`), and sections come in the order of the first comment.
 
 ```text
 dsl 0
-// A comment runs to the end of the line.
+// Sections, in this order: game params players components board zones setup turn actions
+// triggers end scoring invariants goals. A comment runs to the end of the line.
 /// A doc comment describes the declaration below it.
 @assume A1 "What the translator assumed about the line below, and why."
-
-// game (required)
 game nim {
   title: "Nim"
 }
-
-// params
 param max_take: int 1 to 20 = 3
 param open_hands: bool = false
-
-// players (required)
 count: 2 to 4
-
-// components
 enum suit { clubs, diamonds, hearts, spades }
 token stone {
   copies: 3 * max_take
@@ -67,34 +60,19 @@ token stone {
 }
 card playing_card(rank: int 2 to 14, suit: suit) { start: box }
 counter score per player: int 0 to 500 = 0
-
-// board
 graph map {
   node city { north, south }
   edge road { north_south: north, south }
 }
-grid field {
-  cell square
-  width: 8
-  height: 8
-}
-
-// zones: visibility is public, owner or hidden
 zone heap per heap_name { visibility: public }
 zone pile per player {
   visibility: hidden
   ordered: true
 }
-
-// setup: statements, run once
 shuffle box
 deal all from box to pile
-
-// turn (required)
 order: seats
 step main { choose: take, pass }
-
-// actions (required)
 action take(which: heap_name, amount: int 1 to max_take) {
   require { count(heap(which)) >= amount }
   cost {
@@ -104,39 +82,30 @@ action take(which: heap_name, amount: int 1 to max_take) {
     move amount from heap(which) to taken
   }
 }
-
-// triggers
 trigger reshuffle {
   on: emptied(draw_pile)
   when: count(discard) > 0
   effect {
     move all from discard to draw_pile
-    shuffle draw_pile
   }
 }
-
-// end (required): outcome is win(p), lose(p), draw or by_score
 condition out_of_cards per player {
   when: count(pile(player)) == 0
   outcome: lose(player)
 }
-
-// scoring
 final {
   for p in players {
     score(p) += count(hand(p)) / 2
   }
 }
 rank_by: score
-
-// invariants and goals
 invariant supply_empty: count(supply) == 0
 goal fair_start: win_rate(seat: 1) <= 55%
-
-// statements: move N|all from Z to [bottom of] Z, deal N|all from Z to Z, shuffle Z,
-//   let x = e, let x = roll A to B, c = e, c += e, c -= e, if/else if/else, for x in S
-// expressions: or, and, not, == != < <= > >=, e in A to B, + - * / mod, -e,
-//   f(e), e.attr, all/any/sum(e for x in S)
+// Also: visibility public, owner or hidden; outcome win(p), lose(p), draw or by_score;
+// a grid in board: grid field { cell square, width: 8, height: 8 }, one item per line.
+// Statements: move N|all from Z to [bottom of] Z, deal, shuffle Z, let x = e,
+//   let x = roll A to B, c = e, c += e, c -= e, if/else if/else, for x in S.
+// Expressions: or, and, not, == != < <= > >=, e in A to B, + - * / mod, true, false.
 ```
 
 ## 3. Files and lexical structure
@@ -162,7 +131,7 @@ dsl 0
 - Any other value (`dsl 1`, `dsl 01`, `dsl 0.1`, `dsl x`) is `E1001` "unsupported DSL version". The diagnostic points at the value and its help names the versions the tool reads: `change the header to `dsl 0` or upgrade rulesmith`.
 - A file whose first significant line is not `dsl <something>` is `E1002` "missing DSL version header", with help `add `dsl 0` as the first line`.
 - After `E1001` or `E1002` the parser stops and reports nothing else, because the rest of the file may be in a grammar it does not know.
-- Only a `//` comment may follow the header on the same line. A `///` doc comment before the header is `E1031`.
+- Only a `//` comment may follow the header on the same line; anything else after `dsl 0` is `E1035`. A `///` doc comment before the header is `E1031`.
 
 ### 3.3 Newlines and statements
 
@@ -178,7 +147,7 @@ dsl 0
 - `//` starts a comment that runs to the end of the line. It may stand on its own line or after code. Comments are not part of the game, but the AST keeps them so the formatter does not lose them (section 13).
 - `///` (exactly three slashes, then a non-slash or end of line) on its own line is a doc comment. Consecutive doc comment lines form one doc text: the text after `/// ` (or after `///` if no space follows) joined with `\n`. A doc comment belongs to the declaration directly below it and is part of the AST. `explain` (T-5) and the report show it.
 - `////` and more slashes start an ordinary comment.
-- A doc comment that is not followed by a declaration (for example above a statement or a property, or at the end of a block) is `E1031`. Blocks such as `require`, `cost`, `effect` and `final` are not declarations, so they take `//` comments only; `explain` describes them from their statements. Doc comments are written in English.
+- A doc comment must be directly followed by its declaration. A doc comment above anything else (a statement, a property, a section other than `game`), at the end of a block, or separated from its declaration by a blank line or a comment line is `E1031`. Blocks such as `require`, `cost`, `effect` and `final` are not declarations, so they take `//` comments only; `explain` describes them from their statements. Doc comments are written in English.
 - `/* */` comments do not exist. `/*` is `E1032`.
 
 ### 3.5 Annotations (T-4)
@@ -192,7 +161,7 @@ An annotation is a line that starts with `@`. v0 defines one annotation, `@assum
 - Shape: `@assume`, a space, an id, a space, a string literal, end of line. Anything else on an `@assume` line is `E1029`. Any other annotation name is `E1030`.
 - The id is `A` followed by a positive decimal number without leading zeros (`A1`, `A2`, `A17`). It is unique in the file (`E2030`). Ids are stable across versions of the file and the number of a removed assumption is never reused, because the questions file (US-504) and the report refer to them.
 - The text says in one or two English sentences what was assumed and why something had to be assumed.
-- An annotation applies to the item directly below it: a declaration, a property, a statement or a condition line. Several annotations may stand above one item. Between the doc comment of a declaration and the declaration itself, annotations come after the doc comment lines:
+- An annotation applies to the item directly below it: a declaration, a property, a statement or a condition line. Several annotations may stand above one item. An annotation followed by a blank line, a comment line, `}` or the end of the file is `E1029`. Between the doc comment of a declaration and the declaration itself, annotations come after the doc comment lines:
 
   ```text
   /// Take 1 to max_take stones from one heap.
@@ -205,7 +174,7 @@ An annotation is a line that starts with `@`. v0 defines one annotation, `@assum
 
 ### 3.6 Identifiers and naming
 
-- An identifier is `[a-z][a-z0-9_]*`, at most 64 characters, ASCII only. Case matters.
+- An identifier is `[a-z][a-z0-9_]*`, at most 64 characters, ASCII only. Case matters. A longer name is `E1037`.
 - A word that contains an uppercase letter or starts with `_` is `E1009`, with help that gives the `snake_case` form (`trainCard` → `train_card`). A non-ASCII letter in a word is `E1019` (`zone ręka`).
 - Naming conventions (not enforced, but the translator and all examples follow them): components and enum values are singular nouns (`stone`, `train_card`, `red`); zones are places at the table (`draw_pile`, `hand`); actions are verbs in the imperative (`take`, `claim_route`); params name the number they hold (`max_take`, `cards_per_draw`); triggers, conditions, invariants and goals are short `snake_case` phrases that read well in a report (`reshuffle`, `last_stone_taken`).
 
@@ -238,14 +207,16 @@ win lose draw by_score emptied
 
 | Literal | Form | Notes |
 |---|---|---|
-| Integer | `0`, `12`, `10_000` | Decimal digits. `_` may stand only between two digits. No leading zero except the literal `0` itself (`010` is `E1006`). No sign: `-5` is unary minus applied to `5`. A literal above 2^53 − 1 = 9_007_199_254_740_991 is `E1007`, so that every literal is exact in JSON (section 13). Digits followed directly by a letter (`3abc`) are `E1006` |
-| Fraction | `0.5`, `1e3` | Not a literal. `E1008` with help to use integers (D-4) |
+| Integer | `0`, `12`, `10_000` | Decimal digits. `_` may stand only between two digits. No leading zero except the literal `0` itself (`010` is `E1006`). No sign: `-5` is unary minus applied to `5`. A literal above 2^53 − 1 = 9_007_199_254_740_991 is `E1007`, so that every literal is exact in JSON (section 13) |
+| Fraction | `0.5`, `1e3`, `1E3` | Not a literal. `E1008` with help to use integers (D-4) |
 | Boolean | `true`, `false` | Keywords |
 | String | `"Nim"` | Only for labels: `title:` and `@assume`. One line. Escapes `\"`, `\\`, `\n`. Any other escape is `E1005`. A missing closing quote on the line is `E1004`. A string in an expression is `E1036`: logic uses enums, never text |
 | Percent | `55%` | Integer directly followed by `%`. Only in `goals`. Elsewhere `E1021` |
 | Percentage points | `3pp` | Integer directly followed by `pp`. Only in `goals`. Elsewhere `E1021` |
 
 Ranges are written `A to B` and always include both ends. `..` and `..=` are `E1020` with help `write `A to B``. The lexer checks for `..` before it checks for fractions, so `1..20` is `E1020` (not `E1008`), while `1.5` is `E1008`.
+
+How the lexer reads a word that starts with a digit, in this order: digits directly followed by `%` are a percent literal; digits directly followed by `pp` and then a character that cannot continue a name are a percentage-points literal; `1..` starts `E1020`. Otherwise it takes the longest run of digits, letters, `_`, and `.` followed by a digit. If the run is digits (with `_`) followed by `.` and digits, or by `e` or `E` and digits, or both, it is a fraction (`E1008`: `0.5`, `1e3`, `1E3`, `2.5e3`). Any other run that contains a letter is `E1006` (`3abc`, `1e`, `2e5x`). `1e-3` is read as the run `1e` (`E1006`).
 
 ### 3.9 Operators and punctuation
 
@@ -265,7 +236,7 @@ The formatter (US-103) writes exactly one text for each AST. The rules, so that 
 - The header `dsl 0` is the first line, followed by one blank line. Sections are separated by one blank line.
 - One space around binary operators, after `:` and `,`, around `{` that opens a block, and inside a one-line block (`{ visibility: public }`). No space inside parentheses.
 - A trailing `//` comment is separated from the code by two spaces.
-- **One-line blocks.** A block is written on one line when all of these hold: it is not a section block; it is not a statement block (`setup`, `cost`, `effect`, `final`, `if`, `else`, `for`); it has exactly one item; that item has no doc comment, annotation or comment; and the line fits in 100 columns. Otherwise the block has one item per line. So `zone taken { visibility: public }` and `require { count(heap(which)) >= amount }` are one line, but `effect { ... }` with one statement is always three lines.
+- **One-line blocks.** A block is written on one line when all of these hold: it is not a section block; it is not a statement block (`setup`, `cost`, `effect`, `final`, `if`, `else`, `for`); it has exactly one item; that item is itself written on one line (a nested block or a list broken over lines makes the outer block multi-line too); that item has no doc comment, annotation or comment; and the line fits in 100 columns. Otherwise the block has one item per line. So `zone taken { visibility: public }` and `require { count(heap(which)) >= amount }` are one line, but `effect { ... }` with one statement is always three lines.
 - **Lists** (enum values, node names, card fields, action parameters, `choose:`, `rank_by:`) are on one line when it fits in 100 columns. Otherwise each element is on its own line, indented one level, with a trailing comma (inside `{ }` and `( )`), or with the line broken after commas (`choose:`, `rank_by:`).
 - A trailing comma in a one-line list is removed.
 - Empty sections are removed. Empty `cost` or `effect` blocks are removed.
@@ -297,7 +268,7 @@ block(X)     ::= "{" NL+ ( prefix X NL+ )* "}"      (* multi-line *)
                | "{" X "}"                           (* one line, exactly one item, no prefix *)
 ```
 
-`block(X)` is a block whose items are `X`. A `DOC` in a prefix is allowed only when the item is a declaration (section 3.4). Items inside one block may be in any grammatical order; the required order is checked afterwards (`E1028`, section 5.2).
+`block(X)` is a block whose items are `X`. A `DOC` in a prefix is allowed only when the item is a declaration (section 3.4). There is no empty one-line block: `{}` and `{ }` are `E1010`, with help `put `}` on its own line, or remove the empty block`. An empty block is written over two lines (`invariants {` and `}`); the grammar allows it, section 5.2 decides whether a block may be empty, and the formatter removes empty sections and empty `cost` and `effect` blocks. Items inside one block may be in any grammatical order; the required order is checked afterwards (`E1028`, section 5.2).
 
 ### 4.2 File and sections
 
@@ -449,7 +420,7 @@ goal_value    ::= "-"? ( INT | PERCENT | PP )
 
 ### 5.1 Sections
 
-Sections appear in this fixed order. Each appears at most once (`E1023`). An unknown word at top level is `E1024`. A section out of order is `E1022` with help naming where it belongs ("move `params` above `players`"). Empty sections are allowed by the parser and removed by the formatter.
+Sections appear in this fixed order. Each appears at most once (`E1023`). An unknown word at top level is `E1024`. A section out of order is `E1022` with help naming where it belongs ("move `params` above `players`"). Empty sections are allowed by the parser when written over two lines (`invariants {` and `}` on its own line; `invariants {}` is `E1010`, section 4.1) and removed by the formatter.
 
 | # | Section | Required | Content |
 |---|---|---|---|
@@ -503,7 +474,9 @@ Card fields (`rank`, `suit`) are attributes, not global names. They live in thei
 
 Local names are introduced by action parameters, `let`, `for` and comprehension variables, and by `per` keys of conditions and triggers (section 7.10, 7.11). A local name is visible from its introduction to the end of the enclosing block (for `for` and comprehensions: inside the body only; for action parameters: in the whole action).
 
-A local name must not be equal to a global name, a predeclared name or another local name visible at that point (`E2007`, help: pick another name). There is no shadowing anywhere.
+A local name must not be equal to a global name, a predeclared name or another local name visible at that point (`E2007`, help: pick another name). There is no shadowing, with one exception:
+
+**`per` keys.** `condition c per K` and `trigger t per K` bind the name `K` itself (`player`, or the name of an enum, node, edge or cell type) to the current key value, inside the body of that declaration and nowhere else. There `K` hides the type of the same name: it is a value, and using it as a set (`for x in K`, `count(K)`) or as a type is `E2008`. This binding is not `E2007`. Every other local name in the body must still differ from `K` and from all other names (`E2007`). Zones and counters with `per` have no body, so they bind nothing.
 
 Locals are immutable. Assigning to a local, a param or anything other than a counter is `E2020`.
 
@@ -766,7 +739,7 @@ actions {
 }
 ```
 
-- An action has a name, optional parameters and up to three blocks in fixed order: `require`, `cost`, `effect`. `action battle()` with empty parentheses is `E1034`.
+- An action has a name, optional parameters and up to three blocks in fixed order: `require`, `cost`, `effect`. `action flip()` with empty parentheses is `E1034`.
 - **Parameters** have finite types. Their ranges are constant expressions. Each combination of parameter values is one candidate action (section 10.3). The total number of combinations of one action must not exceed 65_536 when the game is created (`E2028`).
 - **`require`** is a list of boolean expressions, one per line. All must be `true` for the action to be legal. They are evaluated top to bottom and evaluation stops at the first `false`.
 - **`cost`** holds statements that must be fully payable for the action to be legal. Allowed statements: `move` and assignments to counters (`E2021` for others). The cost runs before the effect. "Payable" is defined in section 10.3: a cost that runs out of components (`E3001`) or pushes a counter out of its range (`E3002`) makes the action illegal instead of failing the game.
@@ -792,8 +765,8 @@ triggers {
 - v0 has one event: `emptied(Z)`, "a statement moved the last component out of zone instance `Z`". `Z` is a zone name, or a zone name with a constant key or with the trigger's own `per` key (`E2038` otherwise).
 - `when:` is an optional guard, evaluated when the event happens.
 - `effect` holds any statements.
-- `trigger t per K { ... }` is one trigger instance per value of `K`. Inside its body the name `K` stands for the current key value (`emptied(hand(player))` in a `per player` trigger). Inside such a body `K` cannot be used as a type or set (`E2008`).
-- `actor` in a trigger is the actor of the action during which the trigger fired. A trigger that uses `actor` and fires during setup is rule error `E3011`.
+- `trigger t per K { ... }` is one trigger instance per value of `K`. Inside its body the name `K` stands for the current key value (`emptied(hand(player))` in a `per player` trigger), by the exception for `per` keys of section 6.2; `K` cannot be used as a type or set there (`E2008`).
+- `actor` in a trigger is the actor of the action during which the trigger fired. Evaluating `actor` in a trigger that fires during setup is rule error `E3011`, raised where `actor` is evaluated. A trigger that mentions `actor` only in a branch that does not run during setup does not fail.
 - When and in which order triggers fire is defined in section 10.5. Each trigger instance fires at most once per unit of execution, which keeps the language total (D-3).
 
 ### 7.11 `end`
@@ -815,7 +788,7 @@ end {
 ```
 
 - The section must contain at least one condition (`E2019`, D-6).
-- `condition c per K` is one condition instance per value of `K`, with `K` standing for the key value in its body (as in triggers). `K` is `player`, an enum, node, edge or cell type.
+- `condition c per K` is one condition instance per value of `K`, with `K` standing for the key value in its body, by the exception for `per` keys of section 6.2. `K` is `player`, an enum, node, edge or cell type.
 - `when:` is a boolean expression. `actor` in it is the player who performed the last action.
 - `outcome:` is one of:
   - `win(p)`: player `p` wins, everyone else loses;
@@ -966,7 +939,7 @@ move all from battle(p) to bottom of pile(actor)
   So `move 3 from deck to discard` between two ordered zones reverses the three cards, as when dealing them one by one onto a pile, and `move 3 from deck to bottom of discard` keeps their order.
 - `to bottom of` an unordered zone is `E2016`.
 - `A` and `B` may be the same instance. The one-at-a-time rule then defines the result (for example, `move 1 from deck to bottom of deck` puts the top card at the bottom).
-- **Ambiguity rule (N-1).** `move N` (not `all`) from an unordered zone that can hold distinguishable components is `E2015`: the engine would silently choose which components move. Components are distinguishable when the zone can hold more than one kind, or one `card` kind (which has fields). Which kinds a zone can hold is defined in section 14.2. Nim's heaps hold only `stone` tokens, so `move amount from heap(which) to taken` is fine. The way out is an ordered zone, or (after v0) a component pattern (section 18).
+- **Ambiguity rule (N-1).** `move N` (not `all`) from an unordered zone that can hold distinguishable components is `E2015`: the engine would silently choose which components move. The same holds for `deal N` and `deal all` (section 9.2), because the deal decides which player gets which component. Components are distinguishable when the zone can hold more than one kind, or one `card` kind (which has fields). Which kinds a zone can hold is defined in section 14.2. Nim's heaps hold only `stone` tokens, so `move amount from heap(which) to taken` is fine. The way out is an ordered zone, or (after v0) a component pattern (section 18).
 
 ### 9.2 `deal`
 
@@ -975,10 +948,13 @@ deal all from box to pile
 deal hand_size from deck to hand
 ```
 
-- The target is the name of a `per player` zone, without a key (`E2022`).
-- `deal N from A to z` deals N rounds. Each round gives one component to each player, seats 1 to n in order: one single move (as in `move`) from `A` to `z(p)`. N < 0 is `E3010`; running out of components is `E3001`.
-- `deal all from A to z` deals single moves to seats 1, 2, ..., n, 1, 2, ... until `A` is empty. The first seats may get one more component than the last ones.
+- The target is the name of a `per player` zone `z`, without a key (`E2022`).
+- The source must not be an instance of `z` (`E2039`, checked statically on the zone name). `deal all from pile(1) to pile` has no clear meaning, and with one player it would never end.
+- The source follows the ambiguity rule of section 9.1: an unordered source that can hold distinguishable components is `E2015`.
+- `deal N from A to z`: N is evaluated first; N < 0 is `E3010`. Then, before any component moves, N × n (computed exactly) is compared with the count of `A`; if it is larger, the statement fails with `E3001` and moves nothing. Otherwise it deals N rounds. Each round gives one component to each player, seats 1 to n in order: one single move (as in `move`) from `A` to `z(p)`.
+- `deal all from A to z`: the number of single moves is the count of `A` when the statement starts, as in `move all`. Single move number i (from 0) goes to seat `i mod n + 1`, so seats 1, 2, ..., n, 1, 2, ... The first seats may get one more component than the last ones. It never fails for lack of components.
 - Deal always starts at seat 1, whoever the current player is.
+- For triggers (section 10.5) the whole `deal` is one primitive statement: `A` is emptied at most once.
 
 ### 9.3 `shuffle`
 
@@ -1058,7 +1034,7 @@ Nothing else is state. In particular, which triggers fired is not state: it is r
 `new_game(rules, player_count, seed, overrides) -> state | error`:
 
 1. Check the player count (`E2037`) and the overrides (`E2035`, `E2036`). Fix the param values.
-2. Evaluate the constant expressions of section 6.5 and check the instance limits: ranges and defaults (`E2014`), copies (`E2034`), number of components (`E2033`), size of action domains (`E2028`), grid sizes (`E2032`).
+2. Evaluate the constant expressions of section 6.5, in declaration order, and check the instance limits: ranges and defaults, including bounds beyond ±(2^53 − 1) (`E2014`), copies (`E2034`), number of components (`E2033`), size of action domains (`E2028`), grid sizes (`E2032`). Constant expressions use the arithmetic of section 8.2, so they can fail with `E3003` (overflow) or `E3004` (division by zero), for example `copies: total / groups` after an override `groups = 0`. `new_game` then returns that code with the location of the expression; no new code is needed, because the failure is the same arithmetic failure as during play.
 3. Assign component ids (section 7.4) and fill the start zones (section 7.6). Set every counter to its default.
 4. Seed the rules generator from `seed` (section 11.2). Set current player to seat 1, current step to the first step, turns to 0, outcome to none.
 5. Run `setup` (section 7.7) as one unit of execution, with triggers. A rule error here fails `new_game`.
@@ -1135,7 +1111,7 @@ The language is total by construction: loops run over finite sets, there are no 
 - each element visited by `all`, `any` or `sum`,
 - each trigger firing.
 
-Exceeding the budget is rule error `E3006`. Both implementations must count the same way, so a budget error happens at the same point in both.
+A step is counted when it is about to start: before the statement executes, before the loop body or comprehension element runs, before the trigger effect runs. The step that would be number 1_000_001 of the unit is not started; the unit stops at that point with rule error `E3006`, located at the statement, loop, comprehension or trigger that would have taken the step. Both implementations must count the same way, so a budget error happens at the same point in both.
 
 ### 10.9 Rule errors (E-8)
 
@@ -1246,7 +1222,9 @@ These shapes are shared by the engine, the reference implementation, replays (US
 - `args`: one key per parameter, in declaration order; `{}` for an action without parameters. All parameters must be present and no others (`E3012`).
 - Values: `int` as a JSON number; `bool` as `true`/`false`; enum, node and edge values as their name in a string; `player` as the seat number; a cell as `{"x": 3, "y": 1}`.
 
-The canonical text form of an action, used in logs, replays and reports, is the name followed by its arguments in declaration order: `take(which: left, amount: 2)`, `battle`. A log line puts the seat in front: `seat 1: take(which: left, amount: 2)`.
+The canonical text form of an action, used in logs, replays and reports, is the name followed by its arguments in declaration order: `take(which: left, amount: 2)`, `flip`. A log line puts the seat in front: `seat 1: take(which: left, amount: 2)`.
+
+An `int` argument outside the range of its parameter type (for example `amount: 7` when the type is `int 1 to max_take` with `max_take = 3`) is malformed, `E3012`, like an argument of the wrong type: the range is part of the type. A well-formed action whose `require` is false or whose cost cannot be paid in this state is `E3007`.
 
 Two actions are equal when player, name and all arguments are equal.
 
@@ -1307,40 +1285,63 @@ The canonical form of a game is its AST in JSON (D-5). The text syntax is its re
 ### 13.1 Principles
 
 - Every AST node is a JSON object. Nodes of a closed family (expressions, statements, declarations inside a section) carry a discriminator `"node"` with a fixed `snake_case` string.
-- Lists keep source order. Optional parts are present with `null` (or `[]`), never missing, so consumers never test for presence (as in the US-004 envelope).
+- Lists keep source order. Every field of a node is always present: an optional part is `null`, `[]` or `{}`, never missing, so consumers never test for presence (as in the US-004 envelope). The only objects with variable keys are maps: `property_trivia`, `section_trivia`, and action `args` (section 12.1). A map holds exactly the keys it needs.
 - Names are strings. Integers are JSON numbers (literals are limited to 2^53 − 1, section 3.8). Strings and doc texts are JSON strings after unescaping.
 - The AST is syntactic: names are not resolved. `heap(which)` is a call node whether `heap` is a zone, a counter or a function; the validator resolves it.
 - Every node may carry `"span": {"line", "column", "end_line", "end_column"}` (1-based, end exclusive, columns in Unicode scalar values). Two ASTs are **equal** when they are equal after removing every `span`. This is the equality in `parse(format(x)) == parse(x)` (US-103).
-- Trivia needed for a lossless formatter are part of the AST and of equality: `"doc"` (string or `null`), `"assume"` (list of `{"id", "text"}`), `"comments"` (list of `//` comment texts on the lines directly above the item), `"trailing_comment"` (string or `null`) and `"blank_line_before"` (bool). Comments at the end of a block, after its last item, go to the block's `"end_comments"`. Comments between the header and the first section go to the root's `"comments"`.
+
+**Trivia.** Everything the formatter needs to reproduce a canonical file byte for byte is in the AST and part of equality. A *trivia object* has these fields:
+
+| Field | Content |
+|---|---|
+| `assume` | list of `{"id", "text"}`, the `@assume` lines above the item |
+| `comments` | list of `//` comments on the lines directly above the item (after its doc comment and annotations are taken out); each entry is the text after `//`, verbatim |
+| `trailing_comment` | text after `//` of a comment at the end of the item's line, or `null` |
+| `blank_line_before` | `true` if one or more blank lines separate the item from the item before it |
+| `end_comments` | only for items that open a block: `//` comments after the last item of the block, before `}` |
+
+Where trivia live:
+
+- **Declarations, statements and `require` conditions** are nodes and carry the trivia fields themselves, declarations also `doc` (string or `null`). Nodes that open a block (declarations with `{ }`, `if`, `for`) carry `end_comments`. The `else if` and `else` branches of an `if` carry `end_comments` of their own block in their branch object.
+- **Properties and sub-blocks** (`title:`, `count:`, `copies:`, `start:`, `visibility:`, `ordered:`, `order:`, `choose:`, `on:`, `when:`, `outcome:`, `rank_by:`, `width:`, `height:`, `cell`, and the blocks `require`, `cost`, `effect`, `final`) are not nodes. Their trivia go into the map `property_trivia` of the node that owns the block, keyed by the property key or the block keyword. The map has an entry only for an item whose trivia are not all empty (empty lists, `null`, `false`), so it is usually `{}`. The owners are `game`, `players`, `token`, `card`, `grid`, `zone`, `turn`, `step`, `action`, `trigger`, `condition` and `scoring`. In Nim, the `@assume A1` above `choose:` is in the step: `{"node": "step", "name": "main", "choose": ["take"], ..., "property_trivia": {"choose": {"assume": [{"id": "A1", "text": "A player may not pass. The rules never mention passing."}], "comments": [], "trailing_comment": null, "blank_line_before": false}}}`.
+- **Sections.** Trivia around a section header (comments above `params {`, a trailing comment after `{`, comments before its closing `}`) go into the root map `section_trivia`, keyed by the section keyword, with entries like `property_trivia` plus `end_comments`. The `doc` and `assume` of `game` stay in the `game` node.
+- **The file.** `header_comments` holds the `//` comments above `dsl 0`, `header_trailing_comment` a comment after it on the same line, and the root `end_comments` the comments after the last section.
+- **Comments inside a list or parentheses** (between enum values, card fields, action parameters, names of `choose:` or `rank_by:`, inside a parenthesised expression) have no position of their own. The parser appends them, in order, to the `comments` of the item that contains the list, and the formatter writes them above that item. So `parse(format(x)) == parse(x)` still holds; only their position changes.
+- `blank_line_before` of the first item of a block and of the first section is `false` after formatting, and sections are always separated by one blank line, so the formatter ignores those values.
+
+For a file in canonical form (section 3.10), `format(parse(x)) == x` byte for byte. The corpus files are in canonical form.
 
 ### 13.2 Root
 
 ```json
 {
   "dsl": 0,
-  "comments": [],
-  "game": {"name": "nim", "title": "Nim", "doc": "Nim, normal play. ...", "assume": []},
+  "header_comments": [],
+  "header_trailing_comment": null,
+  "section_trivia": {},
+  "game": {"name": "nim", "title": "Nim", "doc": "Nim, normal play. ...", "assume": [], "property_trivia": {}},
   "params": [],
-  "players": {"min": 2, "max": 2},
+  "players": {"min": 2, "max": 2, "property_trivia": {}},
   "components": [],
   "board": [],
   "zones": [],
   "setup": [],
-  "turn": {"order": "seats", "steps": []},
+  "turn": {"order": "seats", "steps": [], "property_trivia": {}},
   "actions": [],
   "triggers": [],
   "end": [],
   "scoring": null,
   "invariants": [],
-  "goals": []
+  "goals": [],
+  "end_comments": []
 }
 ```
 
-An absent optional section is `[]` (or `null` for `scoring`). For a single `count: 2`, `min` and `max` are both 2.
+An absent optional section is `[]` (or `null` for `scoring`). For a single `count: 2`, `min` and `max` are both 2. A `scoring` section is `{"final": <list of statements> | null, "rank_by": <list of counter names>, "property_trivia": {}}`; `turn` is `{"order", "steps", "property_trivia"}`.
 
 ### 13.3 Nodes
 
-Declarations (each also carries the trivia fields and `span`):
+Declarations (each also carries `doc`, the trivia fields of section 13.1 and `span`; `end_comments` when it opens a block; `property_trivia` when it is one of the owners listed in section 13.1):
 
 | `node` | Fields |
 |---|---|
@@ -1357,7 +1358,7 @@ Declarations (each also carries the trivia fields and `span`):
 | `trigger` | `name`, `per`, `on` (`{"event": "emptied", "zone": <zone ref>}`), `when` (expr or `null`), `effect` |
 | `condition` | `name`, `per`, `when`, `outcome` (`{"kind": "win" \| "lose" \| "draw" \| "by_score", "player": <expr> \| null}`) |
 | `invariant` | `name`, `expr` |
-| `goal` | `name`, `metric` (`{"name", "args": [{"name": <name or null>, "value": <goal value or name or null>}]}`), `op` (`">="`, ..., or `"in"`), `value` or `min`/`max` (`{"value": <int>, "unit": null \| "percent" \| "pp"}`) |
+| `goal` | `name`, `metric` (`{"name", "args": [{"name": <name or null>, "value": <goal value or name or null>}]}`), `op` (`">="`, ..., or `"in"`), `value`, `min`, `max`. Goal values are `{"value": <int>, "unit": null \| "percent" \| "pp"}`. All three fields are always present: with a comparison `value` is set and `min`, `max` are `null`; with `in`, `value` is `null` and `min`, `max` are set |
 
 Types: `{"node": "int_type", "min", "max"}`, `{"node": "bool_type"}`, `{"node": "named_type", "name"}`. Zone refs: `{"zone": <name>, "key": <expr> | null}`.
 
@@ -1371,7 +1372,7 @@ Statements:
 | `let` | `name`, `value` (expr) |
 | `let_roll` | `name`, `min`, `max` |
 | `assign` | `target` (`{"name", "key"}`), `op` (`"="`, `"+="`, `"-="`), `value` |
-| `if` | `branches` (list of `{"cond", "body"}`), `else` (list or `null`) |
+| `if` | `branches` (list of `{"cond", "body", "end_comments"}`), `else` (`{"body", "end_comments"}` or `null`) |
 | `for` | `var`, `over` (set expr), `body` |
 
 Expressions:
@@ -1390,7 +1391,7 @@ Expressions:
 | `range` | `min`, `max` (set expressions only) |
 | `paren` | `expr` (kept so the formatter reproduces parentheses) |
 
-Example, the `take` action of Nim (spans and empty trivia omitted):
+Example, the `take` action of Nim (spans and all trivia fields omitted):
 
 ```json
 {
@@ -1425,16 +1426,16 @@ US-104 implements these checks (D-6). Every check reports a code from section 15
 |---|---|---|
 | Structure | required sections present | `E2001` |
 | Names | every name refers to a declaration of the right kind: generic, zones, actions, types | `E2002`, `E2003`, `E2004`, `E2005` |
-| Names | no duplicate or predeclared names; no shadowing | `E2006`, `E2007` |
+| Names | no duplicate or predeclared names; no shadowing, except the `per` keys of section 6.2 | `E2006`, `E2007` |
 | Types | operators, functions, conditions (`require`, `when`, `if`, invariants must be `bool`), assignments, outcome arguments (`player`), `rank_by` | `E2008`, `E2009`, `E2025` |
 | Types | field access on components (section 14.2) | `E2010` |
 | Zones | `owner` only with `per player` | `E2011` |
 | Zones | every zone has a source: some component starts in it, or some `move` or `deal` puts components into it (D-6 "zones without source") | `E2017` |
 | Zones | `top`, `shuffle`, `bottom of` need an ordered zone | `E2016` |
-| Zones | no ambiguous `move` from an unordered zone (section 9.1) | `E2015` |
-| Zones | `deal` targets a `per player` zone; `start` is a fixed non-player instance; `emptied` takes a fixed instance | `E2022`, `E2023`, `E2038` |
+| Zones | no ambiguous `move` or `deal` from an unordered zone (sections 9.1, 9.2) | `E2015` |
+| Zones | `deal` targets a `per player` zone and does not deal from an instance of it; `start` is a fixed non-player instance; `emptied` takes a fixed instance | `E2022`, `E2039`, `E2023`, `E2038` |
 | Players | `actor` only in actions, triggers and end conditions | `E2012` |
-| Constants | constant positions hold constant expressions; ranges non-empty; defaults in range | `E2013`, `E2014` |
+| Constants | constant positions hold constant expressions; ranges non-empty; defaults in range; bounds within ±(2^53 − 1) | `E2013`, `E2014` |
 | Blocks | allowed statements in `cost` and `final` | `E2021` |
 | Assignments | target is a counter | `E2020` |
 | Turn | `choose` names are actions, each once per step | `E2004`, `E2024` |
@@ -1445,7 +1446,7 @@ US-104 implements these checks (D-6). Every check reports a code from section 15
 | `per` keys | finite key types only | `E2027` |
 | Players | valid `count` | `E2029` |
 | Assumptions | unique ids; every `@assume` reported | `E2030`, `W2101` |
-| Hygiene | params, zones, enums, component kinds and counters that nothing uses | `W2102` |
+| Hygiene | params, zones, enums and counters that nothing uses. Component kinds are not checked: v0 has no expression that names a kind, so every kind would look unused | `W2102` |
 
 ### 14.2 What a zone can hold
 
@@ -1462,92 +1463,98 @@ Codes follow the ranges of the US-004 brief. A code never changes meaning; a rem
 
 ### 15.1 Syntax (`E1xxx`, parser)
 
+The help texts are the typical `= help:` lines (US-004 format). Where the fix depends on the input, the implementation fills in the names; a help in angle brackets is a template.
+
 | Code | Meaning | Typical help |
 |---|---|---|
 | `E1001` | unsupported DSL version | change the header to `dsl 0` or upgrade rulesmith |
 | `E1002` | missing DSL version header | add `dsl 0` as the first line |
-| `E1003` | unexpected character, or invalid UTF-8 | |
+| `E1003` | unexpected character, or invalid UTF-8 | remove the character; save the file as UTF-8 |
 | `E1004` | unterminated string | close the string on the same line |
 | `E1005` | invalid escape in a string | use `\"`, `\\` or `\n` |
-| `E1006` | invalid integer literal (leading zero, misplaced `_`, letters after digits) | |
-| `E1007` | integer literal too large | |
-| `E1008` | fractions are not supported | rules use integers only |
-| `E1009` | uppercase letter or leading `_` in a name | write `train_card` |
-| `E1010` | unexpected token (expected ..., found ...) | |
-| `E1011` | `{` must be on the same line as its header | |
+| `E1006` | invalid integer literal (leading zero, misplaced `_`, letters after digits) | write a plain integer such as `10` or `10_000` |
+| `E1007` | integer literal too large | use a number up to 9_007_199_254_740_991 |
+| `E1008` | fraction or exponent | rules use integers only: scale the value, for example points times 10 |
+| `E1009` | uppercase letter or leading `_` in a name | write `<name in snake_case>`, for example `train_card` |
+| `E1010` | unexpected token (expected ..., found ...) | insert <expected> before <found>, or remove <found>; for `{}` put `}` on its own line or remove the empty block |
+| `E1011` | `{` must be on the same line as its header | move `{` to the end of the previous line |
 | `E1012` | `=` in a condition | replace `=` with `==` |
 | `E1013` | `&&`, `\|\|` or `!` | use `and`, `or`, `not` |
-| `E1014` | `;` is not used | remove the `;` |
-| `E1015` | `elif`, `elseif`, `elsif`, or `else` on a new line | write `} else if` |
-| `E1016` | `and` and `or` mixed without parentheses | add parentheses |
-| `E1017` | chained comparison | split it with `and` |
-| `E1018` | keyword used as a name | pick another name |
-| `E1019` | non-ASCII character in a name | use English ASCII names |
+| `E1014` | `;` is not used | remove the `;`, a new line ends the item |
+| `E1015` | `elif`, `elseif`, `elsif`, or `else` on a new line | for `elif`: write `else if`; for `else` on a new line: put `else` on the line of the `}` before it, as `} else {` |
+| `E1016` | `and` and `or` mixed without parentheses | add parentheses: `(a and b) or c` |
+| `E1017` | chained comparison | split it with `and`: `a < b and b < c` |
+| `E1018` | keyword used as a name | pick another name, for example `<name>_zone` |
+| `E1019` | non-ASCII character in a name | use English ASCII names; Polish text belongs in comments and labels |
 | `E1020` | `..` is not a range | write `A to B` |
-| `E1021` | `%` as remainder, or percent / `pp` outside `goals` | use `mod` |
-| `E1022` | section out of order | move `x` above `y` |
-| `E1023` | duplicate section | |
-| `E1024` | unknown section | |
-| `E1025` | duplicate property | |
-| `E1026` | unknown property for this block | |
+| `E1021` | `%` as remainder, or percent or `pp` outside `goals` | for `%` between two numbers: use `mod`; for `55%` or `3pp` in rules: rules use integers, percentages belong in `goals` |
+| `E1022` | section out of order | move `<section>` above `<section>` |
+| `E1023` | duplicate section | merge the two `<section>` sections into one |
+| `E1024` | unknown section | use one of: game, params, players, components, board, zones, setup, turn, actions, triggers, end, scoring, invariants, goals |
+| `E1025` | duplicate property | remove one of the two `<key>` lines |
+| `E1026` | unknown property for this block | this block takes: <keys of the block>; did you mean `<closest key>`? |
 | `E1027` | missing required property (for example `visibility`) | add `visibility: public`, `owner` or `hidden` |
-| `E1028` | block item out of order (for example `cost` before `require`) | |
-| `E1029` | malformed `@assume` | `@assume A1 "text"` |
-| `E1030` | unknown annotation | |
-| `E1031` | doc comment not followed by a declaration | use `//` |
+| `E1028` | block item out of order (for example `cost` before `require`) | move `<item>` above `<item>`; the order is <order of section 5.2> |
+| `E1029` | malformed `@assume`, or `@assume` not directly above an item | write `@assume A1 "text"` directly above the line it is about |
+| `E1030` | unknown annotation | the only annotation is `@assume`; use `//` for notes |
+| `E1031` | doc comment not followed by a declaration | use `//`, or move the `///` lines directly above a declaration |
 | `E1032` | block comments are not supported | use `//` on each line |
-| `E1033` | `roll` inside an expression | `let x = roll A to B` |
+| `E1033` | `roll` inside an expression | write `let x = roll A to B` on its own line and use `x` |
 | `E1034` | empty parentheses after an action name | remove `()` |
-| `E1035` | more than one item on a line | put each item on its own line |
+| `E1035` | more than one item on a line, or code after `dsl 0` | put each item on its own line |
 | `E1036` | text in an expression | use an enum value |
+| `E1037` | name longer than 64 characters | shorten the name |
 
 ### 15.2 Validation (`E2xxx`, `W2xxx`)
 
-| Code | Meaning |
-|---|---|
-| `E2001` | missing required section |
-| `E2002` | unknown name |
-| `E2003` | unknown zone |
-| `E2004` | unknown action |
-| `E2005` | unknown type |
-| `E2006` | duplicate name, or a predeclared name declared again |
-| `E2007` | local name hides another name |
-| `E2008` | type mismatch |
-| `E2009` | wrong arguments or key |
-| `E2010` | unknown or ambiguous field |
-| `E2011` | `owner` visibility without `per player` |
-| `E2012` | `actor` is not available here |
-| `E2013` | not a constant expression |
-| `E2014` | empty range, or default outside its range |
-| `E2015` | ambiguous move from an unordered zone |
-| `E2016` | operation needs an ordered zone |
-| `E2017` | zone has no source |
-| `E2018` | action is never offered in any step |
-| `E2019` | no end condition |
-| `E2020` | assignment target is not a counter |
-| `E2021` | statement not allowed in this block |
-| `E2022` | `deal` target is not a `per player` zone |
-| `E2023` | invalid `start` zone |
-| `E2024` | action listed twice in one step |
-| `E2025` | `rank_by` entry is not a `per player` counter |
-| `E2026` | `by_score` without `scoring` |
-| `E2027` | invalid `per` key type |
-| `E2028` | action has too many parameter combinations |
-| `E2029` | invalid player count |
-| `E2030` | duplicate assumption id |
-| `E2031` | invalid edge |
-| `E2032` | invalid grid size |
-| `E2033` | too many components |
-| `E2034` | negative `copies` |
-| `E2035` | unknown parameter in override |
-| `E2036` | parameter override of the wrong type or out of range |
-| `E2037` | player count not allowed by `players` |
-| `E2038` | `emptied` needs a fixed zone instance |
-| `W2101` | unresolved assumption |
-| `W2102` | unused declaration |
-| `W2103` | condition is always false, the action can never be legal |
+| Code | Meaning | Typical help |
+|---|---|---|
+| `E2001` | missing required section | add the section; `end` needs at least one `condition` |
+| `E2002` | unknown name | did you mean `<closest name>`? (declared at line <n>) |
+| `E2003` | unknown zone | did you mean `<closest zone>`? (declared at line <n>) |
+| `E2004` | unknown action | declare `action <name>` in `actions`, or fix the name in `choose` |
+| `E2005` | unknown type | use `int A to B`, `bool`, `player` or a declared enum, node, edge or cell type |
+| `E2006` | duplicate name, or a predeclared name declared again | rename one of them: all names of a game share one namespace (section 6.1) |
+| `E2007` | local name hides another name | pick another name for the local, for example `<name>_n` |
+| `E2008` | type mismatch | <expected type> expected here, found <found type> |
+| `E2009` | wrong arguments or key | write `<zone>(<key>)` for a zone with `per`, `<zone>` without |
+| `E2010` | unknown or ambiguous field | use a field that every component kind in `<zone>` has: <fields> |
+| `E2011` | `owner` visibility without `per player` | add `per player` to the zone, or use `public` or `hidden` |
+| `E2012` | `actor` is not available here | loop over `players`, or move the rule into an action, a trigger or an end condition |
+| `E2013` | not a constant expression | use only literals, params, `count(players)` and arithmetic here |
+| `E2014` | empty range, default outside its range, or a bound beyond ±(2^53 − 1) | make the range `A to B` with A ≤ B and put the default inside it |
+| `E2015` | ambiguous move or deal from an unordered zone | make `<zone>` `ordered: true`, or use `all`; the engine must not choose components |
+| `E2016` | operation needs an ordered zone | add `ordered: true` to `<zone>` |
+| `E2017` | zone has no source | give a component `start: <zone>`, move components into it, or remove the zone |
+| `E2018` | action is never offered in any step | add `<action>` to the `choose:` of a step, or remove the action |
+| `E2019` | no end condition | add a `condition` with `when:` and `outcome:` to `end` |
+| `E2020` | assignment target is not a counter | declare a `counter`, or use `let` for a local value |
+| `E2021` | statement not allowed in this block | `cost` takes only `move` and counter assignments; `final` takes no `move`, `deal`, `shuffle` or `roll` |
+| `E2022` | `deal` target is not a `per player` zone | deal to a `per player` zone, or use `move` |
+| `E2023` | invalid `start` zone | start in a zone without `per player` and `deal` from it in `setup` |
+| `E2024` | action listed twice in one step | remove the second `<action>` |
+| `E2025` | `rank_by` entry is not a `per player` counter | list counters declared as `counter <name> per player` |
+| `E2026` | `by_score` without `scoring` | add a `scoring` section with `rank_by:` |
+| `E2027` | invalid `per` key type | use `player`, an enum, a node, edge or cell type |
+| `E2028` | action has too many parameter combinations | narrow the parameter ranges (at most 65_536 combinations), or split the action |
+| `E2029` | invalid player count | write `count: N` or `count: A to B` with 1 ≤ A ≤ B ≤ 64 |
+| `E2030` | duplicate assumption id | give the new assumption the next unused number |
+| `E2031` | invalid edge | join two different nodes of this graph |
+| `E2032` | invalid grid size | use `width` and `height` of at least 1 |
+| `E2033` | too many components | use at most 1_048_576 components |
+| `E2034` | negative `copies` | make `copies` 0 or more for these params |
+| `E2035` | unknown parameter in override | did you mean `<closest param>`? |
+| `E2036` | parameter override of the wrong type or out of range | use a value in `<type of the param>` |
+| `E2037` | player count not allowed by `players` | use a player count in `<count range>` |
+| `E2038` | `emptied` needs a fixed zone instance | name a zone, a zone with a constant key, or a zone keyed by the trigger's `per` key |
+| `E2039` | `deal` source is an instance of its target zone | deal from a zone without `per player`, such as a deck |
+| `W2101` | unresolved assumption | confirm it by deleting the `@assume` line, or change the rule below it |
+| `W2102` | unused declaration | use `<name>` or remove it |
+| `W2103` | condition is always false, the action can never be legal | check the condition and the param defaults |
 
 ### 15.3 Rule errors (`E3xxx`, engine)
+
+Rule errors carry the context of section 10.9 instead of a help line: what failed, where in the DSL, during which action.
 
 | Code | Meaning |
 |---|---|
@@ -1599,7 +1606,7 @@ How the examples were checked against this spec: section 17.1 lists each constru
 | `///` directly above each declaration, never above statements or properties | 3.4 |
 | `@assume A1` above the `choose` property (Nim) and above a `for` statement (War); ids unique per file | 3.5 |
 | sections in the order game, params, players, components, zones, setup, turn, actions, end, invariants, goals | 5.1 |
-| `game` and `players` multi-line (sections), `zone supply { visibility: public }`, `step flip { choose: battle }`, `card ... { start: box }`, `require { ... }` one-line, all statement blocks multi-line | 3.10 |
+| `game` and `players` multi-line (sections), `zone supply { visibility: public }`, `step main { choose: flip }`, `card ... { start: box }`, `require { ... }` one-line, all statement blocks multi-line | 3.10 |
 | `param x: int 1 to 20 = 3` with literal bounds and default | 7.2 |
 | `copies: left_size + middle_size + right_size`: constant expression over params | 6.5 |
 | `zone heap per heap_name`, `heap(left)`: enum key, constant key in setup | 7.6 |
@@ -1611,6 +1618,7 @@ How the examples were checked against this spec: section 17.1 lists each constru
 | `turns >= max_turns` with `turns` counted before end conditions | 10.4 |
 | `win_rate(seat: 1) >= 95%`, `median(turns) in 3 to 12`, `skill_share <= 2pp` | 4.5 |
 | every zone has a source: `supply`, `box` via `start`; `heap`, `taken`, `pile`, `battle` via `move`/`deal` | 14.1 |
+| all top-level names unique, for example War's zone `battle` and action `flip`; `per player` keys follow the exception for `per` keys | 6.1, 6.2 |
 | every action is in a step | 14.1 |
 
 ## 18. Beyond v0

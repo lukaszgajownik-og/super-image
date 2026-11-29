@@ -36,7 +36,8 @@ zones {
     ordered: true
   }
 
-  /// Cards flipped this turn, face up.
+  /// Cards flipped this turn, face up. Ordered, so that `top` can
+  /// read the card on top.
   zone battle per player {
     visibility: public
     ordered: true
@@ -52,12 +53,12 @@ turn {
   order: seats
 
   /// The only step: flip cards.
-  step flip { choose: battle }
+  step main { choose: flip }
 }
 
 actions {
   /// Both players flip their top card. The higher rank takes both.
-  action battle {
+  action flip {
     effect {
       for p in players {
         move 1 from pile(p) to battle(p)
