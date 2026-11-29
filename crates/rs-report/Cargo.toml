@@ -3,6 +3,7 @@ name = "rs-report"
 description = "Reports of a Rulesmith run as static HTML and JSON."
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 publish.workspace = true
 
 [lints]
