@@ -25,3 +25,25 @@ unsafe_code = "deny"
 dbg_macro = "warn"
 todo = "warn"
 unimplemented = "warn"
+
+# Module boundaries (US-002, N-3, N-4). The single list of core crates and
+# of what they may depend on. Read through `cargo metadata` by the tests in
+# crates/rs-cli/tests/ (module_boundaries.rs, core_lints.rs).
+[workspace.metadata.rulesmith]
+# Core crates, from the bottom layer up. A core crate may depend (normal or
+# build, directly or transitively) only on core crates listed before it and
+# on the external crates in `core-allowed-external`. A new core crate also
+# needs the lint attributes of the others in its lib.rs and a copy of their
+# clippy.toml.
+core = ["rs-dsl", "rs-engine", "rs-bots"]
+# Every other workspace member. Each member must be in exactly one list.
+non-core = ["rs-sim", "rs-fuzz", "rs-goals", "rs-report", "rs-translate", "rs-cli"]
+# Non-core crates the core must never reach (N-4). Implied by the rule
+# above, listed so that a violation names the requirement.
+forbidden-for-core = ["rs-cli", "rs-report", "rs-translate", "rs-sim"]
+
+# External crates the core may reach through normal or build dependencies,
+# including transitive ones: `name = "why the core needs it"`. Add an entry
+# in the same change that adds the dependency. Dev-dependencies of core
+# crates are not restricted, they never reach the browser build.
+[workspace.metadata.rulesmith.core-allowed-external]
