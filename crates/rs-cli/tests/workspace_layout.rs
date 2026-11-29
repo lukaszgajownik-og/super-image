@@ -1,10 +1,14 @@
 //! Checks of the repository layout required by US-001.
 //!
-//! These are plain file-system checks: they need no extra dependencies and
-//! run on every platform with `cargo test --workspace`.
+//! Workspace membership comes from `cargo metadata`; the list of core crates
+//! from `[workspace.metadata.rulesmith]` in the root Cargo.toml (US-002).
 
-use std::fs;
-use std::path::{Path, PathBuf};
+mod common;
+
+use std::path::{Component, Path};
+
+use common::{boundaries, metadata, read, repo_root};
+use serde_json::Value;
 
 const ALL_CRATES: [&str; 9] = [
     "rs-dsl",
@@ -18,37 +22,51 @@ const ALL_CRATES: [&str; 9] = [
     "rs-cli",
 ];
 
-const CORE_CRATES: [&str; 3] = ["rs-dsl", "rs-engine", "rs-bots"];
-
-fn repo_root() -> PathBuf {
-    // crates/rs-cli -> repository root
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .ancestors()
-        .nth(2)
-        .expect("rs-cli lives two levels below the repository root")
-        .to_path_buf()
+/// `crates/<name>/Cargo.toml` relative to the workspace root, if the
+/// manifest is there.
+fn crate_dir_name(workspace_root: &Path, manifest: &Path) -> Option<String> {
+    let rel = manifest.strip_prefix(workspace_root).ok()?;
+    match rel.components().collect::<Vec<_>>().as_slice() {
+        [
+            Component::Normal(c),
+            Component::Normal(n),
+            Component::Normal(f),
+        ] if *c == "crates" && *f == "Cargo.toml" => n.to_str().map(str::to_owned),
+        _ => None,
+    }
 }
 
-fn read(path: &Path) -> String {
-    fs::read_to_string(path).unwrap_or_else(|e| panic!("cannot read {}: {e}", path.display()))
-}
-
-// US-001 N-4
+// US-001 N-4 (US-002: checked through `cargo metadata`, not manifest text)
 #[test]
 fn workspace_contains_every_crate_from_the_prd() {
-    let root = repo_root();
-    let workspace = read(&root.join("Cargo.toml"));
-    assert!(
-        workspace.contains(r#"members = ["crates/*"]"#),
-        "root Cargo.toml must list crates/* as workspace members"
-    );
-    for name in ALL_CRATES {
-        let manifest = read(&root.join("crates").join(name).join("Cargo.toml"));
-        assert!(
-            manifest.contains(&format!("name = \"{name}\"")),
-            "crates/{name}/Cargo.toml must declare package {name}"
+    let m = metadata();
+    let root = Path::new(m["workspace_root"].as_str().expect("workspace_root"));
+    let members: Vec<&str> = m["workspace_members"]
+        .as_array()
+        .expect("workspace_members")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    let mut found = Vec::new();
+    for package in m["packages"].as_array().expect("packages") {
+        let id = package["id"].as_str().expect("package id");
+        if !members.contains(&id) {
+            continue;
+        }
+        let name = package["name"].as_str().expect("package name");
+        let manifest = Path::new(package["manifest_path"].as_str().expect("manifest_path"));
+        assert_eq!(
+            crate_dir_name(root, manifest).as_deref(),
+            Some(name),
+            "member `{name}` must live in crates/{name}/, found {}",
+            manifest.display()
         );
+        found.push(name);
     }
+    found.sort_unstable();
+    let mut expected = ALL_CRATES.to_vec();
+    expected.sort_unstable();
+    assert_eq!(found, expected, "workspace members differ from the PRD");
 }
 
 // US-001
@@ -78,8 +96,8 @@ fn repository_has_games_reference_and_docs_directories() {
 #[test]
 fn core_crates_forbid_unsafe_code() {
     let root = repo_root();
-    for name in CORE_CRATES {
-        let lib = read(&root.join("crates").join(name).join("src").join("lib.rs"));
+    for name in boundaries().core {
+        let lib = read(&root.join("crates").join(&name).join("src").join("lib.rs"));
         assert!(
             lib.lines()
                 .any(|line| line.trim() == "#![forbid(unsafe_code)]"),
