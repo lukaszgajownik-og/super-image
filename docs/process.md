@@ -21,8 +21,11 @@ Wszyscy agenci używają modelu Opus.
 2. **Brief UX** (tylko stories z listy niżej). Designer pisze `docs/ux/US-xxx.md`, orkiestrator merguje brief do gałęzi kamienia.
 3. **Implementacja.** Implementer w osobnym worktree, gałąź `us-xxx` od gałęzi kamienia.
 4. **Weryfikacja równolegle:** Reviewer ocenia diff, Tester pisze testy akceptacyjne na `us-xxx-tests` i uruchamia bramkę. W stories z interfejsem dochodzi odbiór UX.
-5. **Poprawki.** Uwagi `blocker`/`major`, czerwone testy i uwagi UX `major` wracają do tego samego implementera. Po poprawkach weryfikują je ponownie ci, którzy je zgłosili.
-6. **Eskalacja.** Po 3 nieudanych rundach orkiestrator rozstrzyga sam albo zostawia story jako zablokowaną z opisem problemu w statusie.
+5. **Jedna runda poprawek.** Tylko gdy padło CHANGES albo FAIL. Implementer dostaje naraz wszystkie uwagi `blocker`/`major` Reviewera, czerwone testy Testera i uwagi UX `major`, i poprawia je w jednym podejściu. Drugiej rundy nie ma.
+6. **Potwierdzenie i decyzja.** Testy Testera i bramka muszą być zielone. Reviewer sprawdza tylko, czy jego wcześniejsze uwagi `blocker`/`major` są rozwiązane, i nie zgłasza nowych. Orkiestrator decyduje ostatecznie:
+   - wszystko rozwiązane: merge;
+   - zostały uwagi `major` lub `minor`: merge, uwagi trafiają do dziennika kamienia jako dług;
+   - został `blocker` (czerwone testy, złamany determinizm, panika w rdzeniu, niespełnione kryterium akceptacji): bez merge'u, story dostaje status `zablokowane` z opisem w `docs/status.md`, a praca idzie dalej tam, gdzie od niej nie zależy.
 7. **Merge.** `us-xxx` i `us-xxx-tests` trafiają do gałęzi kamienia (`--no-ff`). Orkiestrator dopisuje wpis do dziennika `docs/reports/Mx-log.md` (werdykty, liczba rund, niezałatwione uwagi minor, odstępstwa), uruchamia bramkę na gałęzi kamienia i pushuje ją.
 8. **Kryterium kamienia.** Tester w trybie kamienia sprawdza kryterium z [roadmap.md](roadmap.md) i zapisuje wynik w `docs/reports/Mx-criterion.md`.
 9. **Raport kamienia.** Reporter pisze `docs/reports/Mx.md`: podsumowanie, co zostało zaimplementowane, wyniki testów, CI, dług i wnioski. Orkiestrator merguje raport, otwiera PR kamienia do `main` z raportem jako opisem i przechodzi dalej bez czekania.

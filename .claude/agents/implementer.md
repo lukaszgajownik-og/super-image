@@ -68,6 +68,6 @@ Claude-Session: https://claude.ai/code/session_01JiPwE2f2tn7WC6hCfncDHm
 4. Odstępstwa od story lub specyfikacji i ich powód.
 5. Otwarte pytania i ryzyka dla kolejnych stories.
 
-## Runda poprawek
+## Runda poprawek (jedna)
 
-Gdy orkiestrator przekaże uwagi Reviewera, Testera lub Designera UX: popraw je na tej samej gałęzi, nowymi commitami (bez przepisywania historii), uruchom bramkę ponownie i oddaj krótki raport: co poprawiono i czego nie, z uzasadnieniem.
+Gdy orkiestrator przekaże uwagi Reviewera, Testera lub Designera UX, dostajesz je wszystkie naraz i masz jedną rundę poprawek. Popraw je na tej samej gałęzi, nowymi commitami (bez przepisywania historii). Testy Testera muszą przejść. Uruchom bramkę ponownie i oddaj krótki raport: co poprawiono, czego nie i dlaczego. Drugiej rundy nie będzie, więc jeśli z jakąś uwagą się nie zgadzasz, uzasadnij to konkretnie w raporcie. Rozstrzyga orkiestrator.

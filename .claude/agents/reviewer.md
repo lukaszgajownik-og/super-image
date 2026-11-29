@@ -47,4 +47,13 @@ Uwagi:
 - `CHANGES` tylko wtedy, gdy jest co najmniej jedna uwaga `blocker` lub `major`.
 - `minor` nie blokuje merge'u. Implementer może je poprawić przy okazji.
 - Każda uwaga musi wskazywać konkretne miejsce i konkretny problem. Nie zgłaszaj przypuszczeń, których nie sprawdziłeś w kodzie.
-- W kolejnej rundzie sprawdź, czy poprzednie uwagi zostały rozwiązane, i nie dokładaj nowych drobiazgów bez potrzeby.
+
+## Potwierdzenie po rundzie poprawek
+
+Jest tylko jedna runda poprawek. Gdy orkiestrator poprosi o potwierdzenie, sprawdzasz wyłącznie swoje wcześniejsze uwagi `blocker` i `major` na nowych commitach. Nie zgłaszasz nowych uwag. Odpowiedź:
+
+```
+POTWIERDZENIE: ROZWIĄZANE | NIEROZWIĄZANE
+
+1. Uwaga nr X: rozwiązana / nierozwiązana — krótko dlaczego.
+```
