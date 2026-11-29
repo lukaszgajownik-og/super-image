@@ -7,7 +7,7 @@ Aktualizuje orkiestrator po każdym merge'u. Statusy: `todo`, `w toku`, `review`
 | US-001 | Workspace z granicami modułów | M0 Szkielet | zrobione | m0-skeleton | APPROVE, PASS, 0 rund poprawek |
 | US-002 | Test granic modułów | M0 Szkielet | zrobione | m0-skeleton | 1 runda poprawek: CRLF, 3 luki w zakazach N-3/N-4 domknięte |
 | US-003 | CI na trzech systemach i WASM | M0 Szkielet | zrobione | m0-skeleton | APPROVE, PASS, 0 rund; CI zielone na Linux, macOS, Windows |
-| US-004 | Pusty CLI | M0 Szkielet | w toku | us-004 | Runda poprawek: testy FAIL (--json po --color, sugestie), review APPROVE, UX ACCEPT |
+| US-004 | Pusty CLI | M0 Szkielet | zrobione | m0-skeleton | 1 runda poprawek (6 błędów testera), APPROVE, UX ACCEPT |
 | US-005 | CLAUDE.md i zasady pracy agentów | M0 Szkielet | zrobione | m0-skeleton | APPROVE, PASS, 0 rund |
 | US-101 | Specyfikacja DSL v0 | M1 DSL i silnik | review | us-101 | Review CHANGES (1 blocker, 3 major), UX CHANGES, testy w toku |
 | US-102 | Parser i AST w JSON | M1 DSL i silnik | todo | | |
