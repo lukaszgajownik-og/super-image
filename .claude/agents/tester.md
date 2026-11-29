@@ -23,9 +23,10 @@ Jeden z dwóch trybów:
    - wejścia złośliwe i brzegowe: puste pliki, ogromne liczby, nieznane wersje, cykle, brak warunku końca;
    - determinizm: ten sam wynik przy innej liczbie wątków, natywnie i w WASM;
    - komunikaty błędów i kody wyjścia CLI.
-5. Testy umieszczaj w `crates/<crate>/tests/` albo w `tests/` na poziomie workspace. Oznacz je identyfikatorem story, np. `// US-104 D-6`.
-6. Nie zmieniaj kodu produkcyjnego. Gdy test ujawnia błąd, zostaw test (nawet czerwony), zacommituj go i opisz błąd w raporcie z krokami do odtworzenia. Poprawi go implementer.
-7. Uruchom pełną bramkę:
+5. Lokalna bramka działa tylko na Linuksie, a CI uruchamia testy także na macOS i Windows. Pisz testy przenośne od początku: linia poleceń na Windows ma najwyżej 32 767 znaków, ścieżki bywają ograniczone do 260 znaków, separator to `\`, nie ma `/dev/full`, sygnałów uniksowych ani `script`/pty. Test, który z natury działa tylko na jednym systemie, oznacz `#[cfg(...)]` i opisz w raporcie.
+6. Testy umieszczaj w `crates/<crate>/tests/` albo w `tests/` na poziomie workspace. Oznacz je identyfikatorem story, np. `// US-104 D-6`.
+7. Nie zmieniaj kodu produkcyjnego. Gdy test ujawnia błąd, zostaw test (nawet czerwony), zacommituj go i opisz błąd w raporcie z krokami do odtworzenia. Poprawi go implementer.
+8. Uruchom pełną bramkę:
    - `cargo fmt --all -- --check`
    - `cargo clippy --workspace --all-targets -- -D warnings`
    - `cargo test --workspace`
