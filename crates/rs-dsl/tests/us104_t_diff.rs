@@ -19,10 +19,15 @@ use serde_json::Value;
 
 const DATA: &str = include_str!("data/us104_t_diff.json");
 
+// The examples are read at run time through tester_common, not with
+// include_str!: the scratch workspaces of the US-002 and US-005 tests copy
+// only crates/.
+mod tester_common;
+
 fn games(name: &str) -> &'static [u8] {
     match name {
-        "nim" => include_bytes!("../../../games/nim/nim.rsm"),
-        _ => include_bytes!("../../../games/war/war.rsm"),
+        "nim" => tester_common::nim().as_bytes(),
+        _ => tester_common::war().as_bytes(),
     }
 }
 

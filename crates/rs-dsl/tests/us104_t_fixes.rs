@@ -7,8 +7,12 @@
 use proptest::prelude::*;
 use rs_dsl::{Diagnostic, Report, Severity, Span};
 
-const NIM: &str = include_str!("../../../games/nim/nim.rsm");
-const WAR: &str = include_str!("../../../games/war/war.rsm");
+// The examples are read at run time through tester_common, not with
+// include_str!: the scratch workspaces of the US-002 and US-005 tests copy
+// only crates/.
+mod tester_common;
+
+use tester_common::{nim, war};
 
 fn code(d: &Diagnostic) -> String {
     format!("{:?}", d.code)
@@ -104,24 +108,24 @@ fn replace_line(text: &str, n: usize, new: &str) -> String {
 /// certain fix. Each is a mutation of Nim or War.
 fn with_suggestion() -> Vec<(&'static str, String)> {
     vec![
-        ("E1012 (example 3)", replace_line(NIM, 69, "    require { count(heap(which)) = amount }")),
-        ("E1013 &&", replace_line(NIM, 69, "    require { count(heap(which)) >= amount && amount > 0 }")),
-        ("E1013 ||", replace_line(NIM, 69, "    require { (count(heap(which)) >= amount || amount > 0) }")),
-        ("E1014 (example 14A)", replace_line(NIM, 7, "  title: \"Nim \u{2013} wersja \u{179a}dzis\u{142}awa\";")),
-        ("E1015 elif (example 6)", replace_line(WAR, 72, "      } elif theirs > mine {")),
-        ("E1015 else on a new line", WAR.replace("        }\n      } else {\n        @assume", "        }\n      }\n      else {\n        @assume")),
-        ("E1011 brace on the next line", WAR.replace("      } else {\n        @assume", "      } else\n      {\n        @assume")),
-        ("E1020 ..", replace_line(NIM, 12, "  param left_size: int 1..20 = 3")),
-        ("E1020 ..=", replace_line(NIM, 12, "  param left_size: int 1..=20 = 3")),
-        ("E1021 % as remainder", replace_line(NIM, 69, "    require { count(heap(which)) % 2 == 0 }")),
-        ("E1034 flip()", replace_line(WAR, 61, "  action flip() {")),
-        ("E1009 new snake_case name", replace_line(NIM, 21, "  param maxTakeCount: int 1 to 20 = 3")),
-        ("E1010 missing `}` at the end (example 9)", NIM.trim_end().strip_suffix('}').unwrap_or(NIM).to_owned()),
-        ("E1010 missing `:` after a property", replace_line(NIM, 41, "  zone supply { visibility public }")),
-        ("E1010 missing `)`", replace_line(NIM, 69, "    require { count(heap(which) >= amount }")),
+        ("E1012 (example 3)", replace_line(nim(), 69, "    require { count(heap(which)) = amount }")),
+        ("E1013 &&", replace_line(nim(), 69, "    require { count(heap(which)) >= amount && amount > 0 }")),
+        ("E1013 ||", replace_line(nim(), 69, "    require { (count(heap(which)) >= amount || amount > 0) }")),
+        ("E1014 (example 14A)", replace_line(nim(), 7, "  title: \"Nim \u{2013} wersja \u{179a}dzis\u{142}awa\";")),
+        ("E1015 elif (example 6)", replace_line(war(), 72, "      } elif theirs > mine {")),
+        ("E1015 else on a new line", war().replace("        }\n      } else {\n        @assume", "        }\n      }\n      else {\n        @assume")),
+        ("E1011 brace on the next line", war().replace("      } else {\n        @assume", "      } else\n      {\n        @assume")),
+        ("E1020 ..", replace_line(nim(), 12, "  param left_size: int 1..20 = 3")),
+        ("E1020 ..=", replace_line(nim(), 12, "  param left_size: int 1..=20 = 3")),
+        ("E1021 % as remainder", replace_line(nim(), 69, "    require { count(heap(which)) % 2 == 0 }")),
+        ("E1034 flip()", replace_line(war(), 61, "  action flip() {")),
+        ("E1009 new snake_case name", replace_line(nim(), 21, "  param maxTakeCount: int 1 to 20 = 3")),
+        ("E1010 missing `}` at the end (example 9)", nim().trim_end().strip_suffix('}').unwrap_or(nim()).to_owned()),
+        ("E1010 missing `:` after a property", replace_line(nim(), 41, "  zone supply { visibility public }")),
+        ("E1010 missing `)`", replace_line(nim(), 69, "    require { count(heap(which) >= amount }")),
         ("E1002 empty file (example 16)", String::new()),
-        ("E1002 no header", NIM.replacen("dsl 0\n\n/// Nim, normal play. Stones lie in three heaps. On your turn, take\n/// one or more stones from a single heap. Whoever takes the last\n/// stone wins.\n", "", 1)),
-        ("E2024 (example 5)", replace_line(NIM, 62, "    choose: take, take")),
+        ("E1002 no header", nim().replacen("dsl 0\n\n/// Nim, normal play. Stones lie in three heaps. On your turn, take\n/// one or more stones from a single heap. Whoever takes the last\n/// stone wins.\n", "", 1)),
+        ("E2024 (example 5)", replace_line(nim(), 62, "    choose: take, take")),
     ]
 }
 
@@ -144,7 +148,7 @@ fn each_suggestion_of_the_brief_exists_and_removes_its_error() {
 fn applying_all_fixes_from_last_to_first_converges() {
     let src = replace_line(
         &replace_line(
-            &replace_line(NIM, 7, "  title: \"Nim\";"),
+            &replace_line(nim(), 7, "  title: \"Nim\";"),
             62,
             "    choose: take, take",
         ),
@@ -178,16 +182,29 @@ fn applying_all_fixes_from_last_to_first_converges() {
 // reviewer too.
 #[test]
 fn end_of_file_inside_parentheses_gets_no_wrong_fix() {
-    let mut lines: Vec<&str> = NIM.trim_end().split('\n').collect();
-    lines.pop();
-    lines.pop();
-    lines.push("  goal first_player_wins: win_rate(seat: 1");
-    let src = lines.join("\n") + "\n";
-    let r = rs_dsl::check(&src);
-    let d = r.diagnostics.first().expect("an error");
-    assert_eq!(code(d), "E1010", "{}", dump(&r));
-    if d.suggestion().is_some() {
-        fix_first(&src).unwrap_or_else(|e| panic!("{e}"));
+    let lines: Vec<&str> = nim().trim_end().split('\n').collect();
+    for (keep, last) in [
+        (94, "  goal first_player_wins: win_rate(seat: 1"),
+        (
+            85,
+            "  invariant supply_empty_after_setup: (count(supply) == 0",
+        ),
+    ] {
+        let src = lines[..keep].join("\n") + "\n" + last + "\n";
+        let r = rs_dsl::check(&src);
+        let d = r.diagnostics.first().expect("an error");
+        assert_eq!(code(d), "E1010", "{}", dump(&r));
+        if let Some(s) = d.suggestion() {
+            // The end of the file moves with the inserted text, so the
+            // E1010 must be gone from the whole file, not only from its line.
+            let fixed = apply(&src, s.span, &s.replacement).expect("inside the file");
+            let again = rs_dsl::check(&fixed);
+            assert!(
+                again.diagnostics.iter().all(|x| code(x) != "E1010"),
+                "{last:?}: fix {s:?} leaves\n{}",
+                dump(&again)
+            );
+        }
     }
 }
 
@@ -196,7 +213,7 @@ fn end_of_file_inside_parentheses_gets_no_wrong_fix() {
 // same line. A suggestion must be certain (brief section 7).
 #[test]
 fn elif_not_after_a_brace_gets_no_wrong_fix() {
-    let src = replace_line(WAR, 63, "elif      for p in players {");
+    let src = replace_line(war(), 63, "elif      for p in players {");
     let r = rs_dsl::check(&src);
     assert_eq!(
         r.diagnostics.first().map(code).as_deref(),
@@ -214,11 +231,11 @@ fn elif_not_after_a_brace_gets_no_wrong_fix() {
 #[test]
 fn guesses_carry_no_suggestion() {
     for src in [
-        replace_line(NIM, 71, "      move amount from heap(which) to taknen"),
-        replace_line(WAR, 95, "    when: turns >= max_turn"),
-        replace_line(WAR, 1, "dsl 1"),
-        replace_line(NIM, 41, "  zone supply { ordered: true }"),
-        NIM.to_owned(),
+        replace_line(nim(), 71, "      move amount from heap(which) to taknen"),
+        replace_line(war(), 95, "    when: turns >= max_turn"),
+        replace_line(war(), 1, "dsl 1"),
+        replace_line(nim(), 41, "  zone supply { ordered: true }"),
+        nim().to_owned(),
     ] {
         let r = rs_dsl::check(&src);
         assert!(!r.diagnostics.is_empty());
@@ -231,7 +248,7 @@ fn guesses_carry_no_suggestion() {
 }
 
 fn lines_of(game: bool) -> Vec<&'static str> {
-    (if game { NIM } else { WAR }).split('\n').collect()
+    (if game { nim() } else { war() }).split('\n').collect()
 }
 
 const VOCAB: &[&str] = &[

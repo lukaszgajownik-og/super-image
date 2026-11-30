@@ -15,13 +15,12 @@
 
 use rs_dsl::{Diagnostic, Report, Severity, Span};
 
-fn nim() -> &'static str {
-    include_str!("../../../games/nim/nim.rsm")
-}
+// The examples are read at run time through tester_common, not with
+// include_str!: the scratch workspaces of the US-002 and US-005 tests copy
+// only crates/.
+mod tester_common;
 
-fn war() -> &'static str {
-    include_str!("../../../games/war/war.rsm")
-}
+use tester_common::{nim, war};
 
 fn base(game: &str) -> &'static str {
     if game == "nim" { nim() } else { war() }

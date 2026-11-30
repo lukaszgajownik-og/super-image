@@ -17,8 +17,23 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use serde_json::Value;
 
 const BIN: &str = env!("CARGO_BIN_EXE_rulesmith");
-const NIM: &str = include_str!("../../../games/nim/nim.rsm");
-const WAR: &str = include_str!("../../../games/war/war.rsm");
+/// An example from `games/`, read at run time (the scratch workspaces of
+/// the US-002 and US-005 tests copy only `crates/`).
+fn example(name: &str) -> String {
+    let p = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../games")
+        .join(name)
+        .join(format!("{name}.rsm"));
+    fs::read_to_string(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()))
+}
+
+fn nim() -> String {
+    example("nim")
+}
+
+fn war() -> String {
+    example("war")
+}
 
 struct Out {
     code: i32,
@@ -164,7 +179,7 @@ fn codes_of(v: &Value) -> Vec<String> {
 #[test]
 fn valid_file_prints_ok_on_stdout_and_warnings_on_stderr() {
     let d = scratch();
-    put(&d, "games/nim/nim.rsm", NIM);
+    put(&d, "games/nim/nim.rsm", nim());
     let o = run_in(&d, &["check", "games/nim/nim.rsm"], None);
     assert_eq!(o.code, 0, "{}", o.stderr);
     assert_eq!(
@@ -196,7 +211,11 @@ fn brief_examples_5_and_13_word_for_word() {
     let d = scratch();
     let nim = replace_line(
         &replace_line(
-            &replace_line(NIM, 44, "  zone heap per heap_name { visibility: owner }"),
+            &replace_line(
+                &nim(),
+                44,
+                "  zone heap per heap_name { visibility: owner }",
+            ),
             62,
             "    choose: take, take",
         ),
@@ -246,7 +265,7 @@ error: 3 errors, 1 warning in games/nim/nim.rsm
     put(
         &d,
         "games/war/war.rsm",
-        replace_line(WAR, 34, "  zone piles per player {"),
+        replace_line(&war(), 34, "  zone piles per player {"),
     );
     let o = run_in(&d, &["check", "games/war/war.rsm"], None);
     assert_eq!(o.code, 3);
@@ -286,7 +305,7 @@ error: 3 errors, 1 warning in games/nim/nim.rsm
 #[test]
 fn input_paths() {
     let d = scratch();
-    put(&d, "games/nim/nim.rsm", NIM);
+    put(&d, "games/nim/nim.rsm", nim());
     let o = run_in(&d, &["check", "games/nim/nimm.rsm"], None);
     assert_eq!(o.code, 5);
     assert_eq!(
@@ -346,7 +365,7 @@ fn input_paths() {
     assert_eq!(v["result"]["file"], "nim.rsm");
 
     // Two files: E0009, exit 2, alphabetical list.
-    put(&d, "games/nim/nim_misere.rsm", NIM);
+    put(&d, "games/nim/nim_misere.rsm", nim());
     let o = run_in(&d, &["check", "games/nim"], None);
     assert_eq!(o.code, 2);
     assert_eq!(
@@ -362,7 +381,7 @@ fn input_paths() {
 #[test]
 fn usage_errors() {
     let d = scratch();
-    put(&d, "x.rsm", NIM);
+    put(&d, "x.rsm", nim());
     let o = run_in(&d, &["check", "x.rsm", "extra"], None);
     assert_eq!(o.code, 2);
     assert!(
@@ -387,12 +406,12 @@ fn usage_errors() {
 #[test]
 fn json_for_every_kind_of_result() {
     let d = scratch();
-    put(&d, "ok.rsm", NIM);
+    put(&d, "ok.rsm", nim());
     put(
         &d,
         "warn/w.rsm",
         replace_line(
-            NIM,
+            &nim(),
             21,
             "  param max_take: int 1 to 20 = 3\n  param unused_p: int 1 to 2 = 1",
         ),
@@ -400,10 +419,14 @@ fn json_for_every_kind_of_result() {
     put(
         &d,
         "syntax.rsm",
-        replace_line(NIM, 69, "    require { count(heap(which)) = amount }"),
+        replace_line(&nim(), 69, "    require { count(heap(which)) = amount }"),
     );
-    put(&d, "valid.rsm", replace_line(NIM, 62, "    choose: tkae"));
-    put(&d, "v1.rsm", replace_line(WAR, 1, "dsl 1"));
+    put(
+        &d,
+        "valid.rsm",
+        replace_line(&nim(), 62, "    choose: tkae"),
+    );
+    put(&d, "v1.rsm", replace_line(&war(), 1, "dsl 1"));
     put(
         &d,
         "bad.rsm",
@@ -451,7 +474,7 @@ fn json_for_every_kind_of_result() {
 #[test]
 fn stdin() {
     let d = scratch();
-    let o = run_in(&d, &["check", "-"], Some(NIM.as_bytes()));
+    let o = run_in(&d, &["check", "-"], Some(nim().as_bytes()));
     assert_eq!(o.code, 0, "{}", o.stderr);
     assert!(
         o.stdout.starts_with("ok: <stdin> is valid with 1 warning"),
@@ -462,7 +485,7 @@ fn stdin() {
     let o = run_in(
         &d,
         &["check", "--json", "-"],
-        Some(replace_line(NIM, 62, "    choose: tkae").as_bytes()),
+        Some(replace_line(&nim(), 62, "    choose: tkae").as_bytes()),
     );
     assert_eq!(o.code, 3);
     let v = envelope(&o);
@@ -477,13 +500,17 @@ fn stdin() {
 #[test]
 fn ast_output() {
     let d = scratch();
-    put(&d, "ok.rsm", NIM);
+    put(&d, "ok.rsm", nim());
     put(
         &d,
         "bad.rsm",
-        replace_line(NIM, 69, "    require { count(heap(which)) = amount }"),
+        replace_line(&nim(), 69, "    require { count(heap(which)) = amount }"),
     );
-    put(&d, "invalid.rsm", replace_line(NIM, 62, "    choose: tkae"));
+    put(
+        &d,
+        "invalid.rsm",
+        replace_line(&nim(), 62, "    choose: tkae"),
+    );
     let o = run_in(&d, &["check", "--ast", "ok.rsm"], None);
     assert_eq!(o.code, 0, "{}", o.stderr);
     let ast: Value = serde_json::from_str(o.stdout.trim_end()).expect("the AST is JSON");
@@ -514,7 +541,7 @@ fn limits_of_20_and_100() {
         &d,
         "many.rsm",
         replace_line(
-            NIM,
+            &nim(),
             86,
             &format!(
                 "  invariant supply_empty_after_setup: count(supply) == 0\n{}",
@@ -551,7 +578,7 @@ fn limits_of_20_and_100() {
         &d,
         "huge.rsm",
         replace_line(
-            NIM,
+            &nim(),
             86,
             &format!(
                 "  invariant supply_empty_after_setup: count(supply) == 0\n{}",
@@ -595,7 +622,7 @@ fn text_layout() {
         &d,
         "games/war/war.rsm",
         replace_line(
-            WAR,
+            &war(),
             102,
             "  invariant cards_in_piles: sum(count(pile(p)) + count(battle(p)) for p in players) + count(box) + count(discard_pile) == 52",
         ),
@@ -603,7 +630,7 @@ fn text_layout() {
     put(
         &d,
         "tab.rsm",
-        replace_line(WAR, 95, "\t\twhen: turns >= max_turn"),
+        replace_line(&war(), 95, "\t\twhen: turns >= max_turn"),
     );
     let o = run_in(&d, &["check", "games/war/war.rsm"], None);
     assert!(o.stderr.contains("    = help: declare `zone discard_pile` in `zones`, or use one of: `box`,\n            `pile`, `battle`\n"), "{}", o.stderr);
@@ -627,7 +654,7 @@ fn text_layout() {
 #[test]
 fn bom_and_crlf_give_the_same_output() {
     let d = scratch();
-    let mutated = replace_line(NIM, 71, "      move amount from heap(which) to taknen");
+    let mutated = replace_line(&nim(), 71, "      move amount from heap(which) to taknen");
     put(&d, "a/x.rsm", &mutated);
     put(&d, "b/x.rsm", mutated.replace('\n', "\r\n"));
     put(&d, "c/x.rsm", format!("\u{feff}{mutated}"));
@@ -648,7 +675,7 @@ fn bom_and_crlf_give_the_same_output() {
 fn windows_1250_comment() {
     let d = scratch();
     let mut bytes = Vec::new();
-    for (i, line) in WAR.split('\n').enumerate() {
+    for (i, line) in war().split('\n').enumerate() {
         if i > 0 {
             bytes.push(b'\n');
         }
@@ -728,7 +755,7 @@ fn syntax_errors_on_several_lines_are_all_collected() {
         &d,
         "many.rsm",
         replace_line(
-            NIM,
+            &nim(),
             21,
             &format!("  param max_take: int 1 to 20 = 3\n{}", lines.join("\n")),
         ),
@@ -768,7 +795,7 @@ fn bom_only_file_has_the_no_code_note() {
 #[test]
 fn colour() {
     let d = scratch();
-    put(&d, "x.rsm", replace_line(NIM, 62, "    choose: tkae"));
+    put(&d, "x.rsm", replace_line(&nim(), 62, "    choose: tkae"));
     let plain = run_in(&d, &["check", "x.rsm"], None);
     assert!(!plain.stderr.contains('\u{1b}'));
     let coloured = run_in(&d, &["check", "--color", "always", "x.rsm"], None);
@@ -817,7 +844,7 @@ fn help_of_check() {
 fn permission_denied() {
     use std::os::unix::fs::PermissionsExt;
     let d = scratch();
-    put(&d, "x.rsm", NIM);
+    put(&d, "x.rsm", nim());
     let p = d.join("x.rsm");
     fs::set_permissions(&p, fs::Permissions::from_mode(0o000)).expect("chmod");
     if fs::read(&p).is_ok() {
