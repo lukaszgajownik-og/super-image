@@ -54,15 +54,23 @@
 )]
 
 pub mod ast;
+mod check;
+pub mod consteval;
 mod diagnostic;
+mod fixes;
 mod lexer;
+mod locate;
 mod parser;
 mod span;
+pub mod suggest;
+mod validate;
 
 pub use ast::Program;
-pub use diagnostic::{Code, Diagnostic};
+pub use check::{Counts, MAX_ERRORS, Report, Stage, arrange, check, check_bytes};
+pub use diagnostic::{Code, Details, Diagnostic, Severity, Suggestion};
 pub use parser::MAX_DEPTH;
 pub use span::Span;
+pub use validate::validate;
 
 /// The language version this crate reads (D-9, section 3.2).
 pub const DSL_VERSION: u64 = 0;

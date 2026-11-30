@@ -1816,7 +1816,7 @@ For a file without the new constructs, every new field has its empty value (`nul
 
 ## 14. Static validation
 
-US-104 implements these checks (D-6). Every check reports a code from section 15, a location, and help with a fix where one exists (D-7). Validation runs on the AST without params; checks that need param values run again at `new_game` (section 10.2).
+US-104 implements these checks (D-6). Every check reports a code from section 15, a location, and help with a fix where one exists (D-7). Validation runs on the AST without params; checks that need param values run again at `new_game` (section 10.2). The checks of game creation (`E2014` for evaluated ranges and defaults, `E2028`, `E2032`, `E2033`, `E2034`) also run in validation, with the default params and once for every player count that `players` allows, so that `check` reports them before a game runs; the diagnostic then has the note `with default params and <n> players`. Validator and engine share one evaluator of constant expressions (`rs_dsl::consteval`). A name that cannot be resolved (`E2002` - `E2005`) switches off the analyses of the whole file (`E2017`, `E2018`, `W2102`), which would otherwise report its consequences.
 
 ### 14.1 Checks
 
@@ -1869,7 +1869,7 @@ A `move` of any form into a zone also counts as a source of that zone for `E2017
 
 ## 15. Diagnostic codes
 
-Codes follow the ranges of the US-004 brief. A code never changes meaning; a removed code is never reused. US-102, US-104 and US-111 may add codes within their ranges and must add them to this table in the same branch. Messages start lowercase, have no final period and put names in backticks. The exit code for every `E1xxx` and `E2xxx` from `check` is 3 (`invalid`).
+Codes follow the ranges of the US-004 brief. A code never changes meaning; a removed code is never reused. US-102, US-104 and US-111 may add codes within their ranges and must add them to this table in the same branch. Messages start lowercase, have no final period and put names in backticks. The exit code for every `E1xxx` and `E2xxx` from `check` is 3 (`invalid`). Text written by the tool (messages, labels, notes, help) is ASCII, so the help lines use `<=`, not `≤`.
 
 ### 15.1 Syntax (`E1xxx`, parser)
 
@@ -1924,21 +1924,21 @@ The help texts are the typical `= help:` lines (US-004 format). Where the fix de
 | Code | Meaning | Typical help |
 |---|---|---|
 | `E2001` | missing required section | add the section; `end` needs at least one `condition` |
-| `E2002` | unknown name | did you mean `<closest name>`? (declared at line <n>) |
-| `E2003` | unknown zone | did you mean `<closest zone>`? (declared at line <n>) |
+| `E2002` | unknown name | did you mean `<closest name>`? (declared at line <n>); without a close name: declare `<name>` as a param or a counter, or fix the name |
+| `E2003` | unknown zone | did you mean `<closest zone>`? (declared at line <n>); without a close name: declare `zone <name>` in `zones`, or use one of: <zones, when there are at most 8> |
 | `E2004` | unknown action | declare `action <name>` in `actions`, or fix the name in `choose` or `otherwise` |
 | `E2005` | unknown type | use `int A to B`, `bool`, `player` or a declared enum, node, edge or cell type |
 | `E2006` | duplicate name, or a predeclared name declared again | for two declarations: rename one of them, all names of a game share one namespace (declared at line <n>); for a predeclared name: `<name>` is a name of the language, pick another one, for example `<name>_<kind>` (`card_count`, `seat_number`) |
 | `E2007` | local name hides another name | pick another name for the local, for example `<name>_n` |
-| `E2008` | type mismatch | <expected type> expected here, found <found type> |
+| `E2008` | type mismatch | <expected type> expected here, found <found type>; for an `int` where a condition belongs (`when`, `require`, `if`, an invariant): compare the number, for example `<expression> > 0` |
 | `E2009` | wrong arguments or key | for a zone or counter: write `<zone>(<key>)` for a zone with `per`, `<zone>` without; for a pattern: give every field of `<kind>` or none, `<kind>(<fields>)`; for `count` or `connected` over a filtered set: write the variable as the body, `x for x in <set> if <condition>`; for `count(x for x in s)` without `if`: write `count(s)`; for `on: turn_end(...)`: write `on: turn_end` without an argument; for any other call or `do`: `<name>` takes <parameters> |
 | `E2010` | unknown or ambiguous field | for a component: use a field that every component kind in `<zone>` has: <fields>; for an edge: `<edge type>` has the fields `a`, `b`, <fields> |
-| `E2011` | `owner` visibility without `per player` | add `per player` to the zone, or use `public` or `hidden` |
+| `E2011` | `owner` visibility without `per player` | add `per player` to the zone, or use `public` or `hidden`; for a zone with another `per` key: use `public` or `hidden`, or declare the zone `per player` |
 | `E2012` | `actor` is not available here | loop over `players`, or move the rule into an action, a trigger or an end condition; in a procedure, pass the player as a parameter |
 | `E2013` | not a constant expression | use only literals, params, `count(players)` and arithmetic here |
-| `E2014` | empty range, default outside its range, or a bound beyond ±(2^53 − 1) | make the range `A to B` with A ≤ B and put the default inside it |
+| `E2014` | empty range, default outside its range, or a bound beyond ±(2^53 − 1) | make the range `A to B` with A <= B and put the default inside it |
 | `E2015` | ambiguous move or deal from an unordered zone | make `<zone>` `ordered: true`, or use `all`; the engine must not choose components |
-| `E2016` | operation needs an ordered zone | add `ordered: true` to `<zone>` |
+| `E2016` | operation needs an ordered zone | change `ordered: false` to `ordered: true` in zone `<zone>` (line <n>); without `ordered` in the zone: add `ordered: true` to zone `<zone>` (line <n>) |
 | `E2017` | zone has no source | give a component `start: <zone>`, move components into it, or remove the zone |
 | `E2018` | action is never offered in any step | add `<action>` to the `choose:` of a step, or remove the action |
 | `E2019` | no end condition | add a `condition` with `when:` and `outcome:` to `end` |
@@ -1951,7 +1951,7 @@ The help texts are the typical `= help:` lines (US-004 format). Where the fix de
 | `E2026` | `by_score` without `scoring` | add a `scoring` section with `rank_by:` |
 | `E2027` | invalid `per` key type | use `player`, an enum, a node, edge or cell type |
 | `E2028` | action has too many parameter combinations | narrow the parameter ranges (at most 65_536 combinations), or split the action |
-| `E2029` | invalid player count | write `count: N` or `count: A to B` with 1 ≤ A ≤ B ≤ 64 |
+| `E2029` | invalid player count | write `count: N` or `count: A to B` with 1 <= A <= B <= 64 |
 | `E2030` | duplicate assumption id | give the new assumption the next unused number |
 | `E2031` | invalid edge | join two different nodes of this graph |
 | `E2032` | invalid grid size | use `width` and `height` of at least 1 |
@@ -1970,7 +1970,7 @@ The help texts are the typical `= help:` lines (US-004 format). Where the fix de
 | `E2045` | edge field named `a` or `b` | `a` and `b` are the end nodes of an edge; rename the field |
 | `E2046` | `move x to z` with a component of unknown origin | `x` must be `top(z)`, `at(z, i)`, the variable of a `for` loop over a zone, or a local bound by `let` to one of these; to move a number of components write `move N from <zone> to <zone>` (`from` is missing) |
 | `E2047` | repeating step without `when:` | add `when:` with the condition under which the step repeats, or remove `repeat: true` |
-| `W2101` | unresolved assumption | confirm it by deleting the `@assume` line, or change the rule below it |
+| `W2101` | unresolved assumption | delete this line to confirm it, or change the rule below it |
 | `W2102` | unused declaration | use `<name>` or remove it |
 | `W2103` | condition is always false, the action can never be legal | check the condition and the param defaults |
 
