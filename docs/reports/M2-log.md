@@ -20,3 +20,12 @@ Wpisy dopisuje orkiestrator przy każdym merge'u story. Źródło dla raportu Re
 - Nowe kody: E1039–E1041, E2040–E2047, E3014–E3017 (E1038 należy do US-102), `on: emptied` bez strefy → E2038.
 - Zmiana semantyki względem v0: warunki końca gry sprawdzane przed startem tury następnego gracza (§10.10).
 - Przekazane dalej (US-208): implementacja wszystkich konstrukcji w parserze, walidatorze, formatterze i silniku; złote AST i schemat z US-102 trzeba odświeżyć; `longest_trail` może być wykładnicze (US-205, US-301); fuzzer i symulator limitują też liczbę akcji (`repeat:` nie zwiększa `turns`).
+
+## US-202 Implementacja referencyjna
+
+- Commity: `93b5c25`, `d2ebf57` (implementacja), `e12de5f`, `a0c3f6f` (testy testera), `398b2ed` (runda poprawek).
+- Produkt: crate `reference/ticket-to-ride` (`rs-reference-ttr`, non-core, bez zależności od crate'ów Rulesmith — test `independence.rs`), napisany tylko z kontraktu `docs/games/ticket-to-ride.md`, §11, §12 i §16 specyfikacji; własny generator z §11; sterowniki (losowy, pierwszy, ostatni) do US-203. Implementer potwierdził, że nie czytał silnika, DSL ani skryptów kontraktu.
+- Review: APPROVE w pierwszej rundzie (5 minor), kod sprawdzony linia po linii z częścią 3 kontraktu.
+- Testy: FAIL w pierwszej rundzie tylko przez kod błędu (wartość spoza typu parametru dawała E3007 zamiast E3012). Test różnicowy z niezależną implementacją kontraktu w Pythonie (`tests/spec/ttr_hand.py`, krzyżowo z `ttr_contract.py`): 4344 partie, 961 527 kroków decyzyjnych, pełne listy legalnych akcji i migawki z ukrytymi strefami — 0 rozbieżności (n = 2..5, różne sterowniki, puste talie, warianty `cards_per_draw` 1, 3, 5). Po poprawkach wszystkie testy testera przechodzą.
+- Rundy poprawek: 1.
+- Rozstrzygnięcia: kolejność kodów w `apply` jak w §10.4 (E3008, E3012, E3007), `apply` sprawdza tylko swojego kandydata, `cards_per_draw` zgodnie z pkt 8 rozstrzygnięć kontraktu; referencja nie implementuje `observation` (US-203 porównuje migawki §3.12). Orkiestrator zatwierdził zmiany w `reference/` (dev-dep `proptest`) jako część US-202.
