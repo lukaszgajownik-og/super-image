@@ -492,7 +492,8 @@ pub fn nested_ifs(n: usize) -> String {
 /// Files nested `n` levels below their section, by the rules of section
 /// 4.4 (every block, parenthesised expression, call argument, unary
 /// operator and chain operator is one level). The section is level 1, so
-/// `n` = 63 is the deepest file allowed (64 levels) and `n` = 64 is too deep.
+/// `n` = MAX_DEPTH - 1 is the deepest file allowed and `n` = MAX_DEPTH is too
+/// deep.
 pub fn deep_expressions(n: usize) -> Vec<(&'static str, String)> {
     vec![
         ("parens", invariant(&nested("(", "true", ")", n))),

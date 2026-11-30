@@ -902,11 +902,13 @@
         }
        ]
       },
-      "op": "<=",
       "value": {
        "value": 55,
        "unit": "percent"
-      }
+      },
+      "min": null,
+      "max": null,
+      "op": "<="
      }
     ]
    }
@@ -1069,7 +1071,7 @@
         }
        ]
       },
-      "op": "in",
+      "value": null,
       "min": {
        "value": 3,
        "unit": null
@@ -1077,7 +1079,8 @@
       "max": {
        "value": 12,
        "unit": null
-      }
+      },
+      "op": "in"
      },
      {
       "node": "goal",
@@ -1086,11 +1089,13 @@
        "name": "skill_share",
        "args": []
       },
-      "op": "<=",
       "value": {
        "value": 2,
        "unit": "pp"
-      }
+      },
+      "min": null,
+      "max": null,
+      "op": "<="
      }
     ]
    }
@@ -3558,15 +3563,17 @@
           ]
          }
         ],
-        "else": [
-         {
-          "node": "shuffle",
-          "zone": {
-           "zone": "deck",
-           "key": null
+        "else": {
+         "body": [
+          {
+           "node": "shuffle",
+           "zone": {
+            "zone": "deck",
+            "key": null
+           }
           }
-         }
-        ]
+         ]
+        }
        }
       ]
      }
@@ -5646,6 +5653,7 @@
         "name": "road",
         "edges": [
          {
+          "node": "edge",
           "name": "north_south",
           "a": "north",
           "b": "south"
@@ -6436,6 +6444,38 @@
    "python_ast": null
   },
   {
+   "name": "`}` where a line must end",
+   "section": "3.3",
+   "code": "E1010",
+   "source": "dsl 0\n\ngame g {\n  title: \"G\"\n}\n\nplayers {\n  count: 2\n} }\n\ncomponents {\n  enum colour { red, blue }\n  token stone {\n    copies: 3\n    start: supply\n  }\n  counter score per player: int 0 to 100 = 0\n}\n\nzones {\n  zone supply { visibility: public }\n  zone deck {\n    visibility: hidden\n    ordered: true\n  }\n}\n\nturn {\n  order: seats\n  step main { choose: act }\n}\n\nactions {\n  action act {\n    require { true }\n    effect {\n      score(actor) += 1\n    }\n  }\n}\n\nend {\n  condition c {\n    when: turns >= 3\n    outcome: draw\n  }\n}\n",
+   "source_hex": null,
+   "python_ast": null
+  },
+  {
+   "name": "second item in a one-line block",
+   "section": "3.3",
+   "code": "E1035",
+   "source": "dsl 0\n\ngame g {\n  title: \"G\"\n}\n\nplayers {\n  count: 2\n}\n\ncomponents {\n  enum colour { red, blue }\n  token stone {\n    copies: 3\n    start: supply\n  }\n  counter score per player: int 0 to 100 = 0\n}\n\nzones {\n  zone supply { visibility: public public }\n  zone deck {\n    visibility: hidden\n    ordered: true\n  }\n}\n\nturn {\n  order: seats\n  step main { choose: act }\n}\n\nactions {\n  action act {\n    require { true }\n    effect {\n      score(actor) += 1\n    }\n  }\n}\n\nend {\n  condition c {\n    when: turns >= 3\n    outcome: draw\n  }\n}\n",
+   "source_hex": null,
+   "python_ast": null
+  },
+  {
+   "name": "known property without `:`",
+   "section": "5.2",
+   "code": "E1010",
+   "source": "dsl 0\n\ngame g {\n  title \"G\"\n}\n\nplayers {\n  count: 2\n}\n\ncomponents {\n  enum colour { red, blue }\n  token stone {\n    copies: 3\n    start: supply\n  }\n  counter score per player: int 0 to 100 = 0\n}\n\nzones {\n  zone supply { visibility: public }\n  zone deck {\n    visibility: hidden\n    ordered: true\n  }\n}\n\nturn {\n  order: seats\n  step main { choose: act }\n}\n\nactions {\n  action act {\n    require { true }\n    effect {\n      score(actor) += 1\n    }\n  }\n}\n\nend {\n  condition c {\n    when: turns >= 3\n    outcome: draw\n  }\n}\n",
+   "source_hex": null,
+   "python_ast": null
+  },
+  {
+   "name": "code after dsl 0",
+   "section": "3.2",
+   "code": "E1035",
+   "source": "dsl 0 0\n\ngame g {\n  title: \"G\"\n}\n\nplayers {\n  count: 2\n}\n\ncomponents {\n  enum colour { red, blue }\n  token stone {\n    copies: 3\n    start: supply\n  }\n  counter score per player: int 0 to 100 = 0\n}\n\nzones {\n  zone supply { visibility: public }\n  zone deck {\n    visibility: hidden\n    ordered: true\n  }\n}\n\nturn {\n  order: seats\n  step main { choose: act }\n}\n\nactions {\n  action act {\n    require { true }\n    effect {\n      score(actor) += 1\n    }\n  }\n}\n\nend {\n  condition c {\n    when: turns >= 3\n    outcome: draw\n  }\n}\n",
+   "source_hex": null,
+   "python_ast": null
+  },
+  {
    "name": "block comment",
    "section": "3.4",
    "code": "E1032",
@@ -6520,6 +6560,14 @@
    "section": "3.5",
    "code": "E1030",
    "source": "dsl 0\n\ngame g {\n  title: \"G\"\n}\n\nplayers {\n  count: 2\n}\n\ncomponents {\n  enum colour { red, blue }\n  token stone {\n    copies: 3\n    start: supply\n  }\n  counter score per player: int 0 to 100 = 0\n}\n\nzones {\n  zone supply { visibility: public }\n  zone deck {\n    visibility: hidden\n    ordered: true\n  }\n}\n\nturn {\n  order: seats\n  step main { choose: act }\n}\n\nactions {\n  action act {\n    require { true }\n    effect {\n      @note A1 \"x\"\n      score(actor) += 1\n    }\n  }\n}\n\nend {\n  condition c {\n    when: turns >= 3\n    outcome: draw\n  }\n}\n",
+   "source_hex": null,
+   "python_ast": null
+  },
+  {
+   "name": "@ without a name",
+   "section": "3.5",
+   "code": "E1029",
+   "source": "dsl 0\n\ngame g {\n  title: \"G\"\n}\n\nplayers {\n  count: 2\n}\n\ncomponents {\n  enum colour { red, blue }\n  token stone {\n    copies: 3\n    start: supply\n  }\n  counter score per player: int 0 to 100 = 0\n}\n\nzones {\n  zone supply { visibility: public }\n  zone deck {\n    visibility: hidden\n    ordered: true\n  }\n}\n\nturn {\n  order: seats\n  step main { choose: act }\n}\n\nactions {\n  action act {\n    require { true }\n    effect {\n      @ A1 \"x\"\n      score(actor) += 1\n    }\n  }\n}\n\nend {\n  condition c {\n    when: turns >= 3\n    outcome: draw\n  }\n}\n",
    "source_hex": null,
    "python_ast": null
   },
@@ -6787,6 +6835,7 @@
         "name": "road",
         "edges": [
          {
+          "node": "edge",
           "name": "north_south",
           "a": "north",
           "b": "south"
@@ -7113,11 +7162,13 @@
         }
        ]
       },
-      "op": "<=",
       "value": {
        "value": 55,
        "unit": "percent"
-      }
+      },
+      "min": null,
+      "max": null,
+      "op": "<="
      }
     ]
    }
@@ -7148,7 +7199,7 @@
    }
   },
   {
-   "line": 157,
+   "line": 158,
    "heading": "3.5 Annotations (T-4)",
    "kind": "annotation",
    "source": "dsl 0\n\nsetup {\n  @assume A1 \"A player may not pass. The rules never mention passing.\"\n  shuffle deck\n}\n",
@@ -7181,7 +7232,7 @@
    }
   },
   {
-   "line": 166,
+   "line": 167,
    "heading": "3.5 Annotations (T-4)",
    "kind": "truncated_action",
    "source": "dsl 0\n\nactions {\n  /// Take 1 to max_take stones from one heap.\n  @assume A2 \"A player may take from only one heap per turn.\"\n  action take(which: heap_name, amount: int 1 to max_take) {\n    effect {\n      shuffle deck\n    }\n  }\n}\n",
@@ -7245,7 +7296,7 @@
    }
   },
   {
-   "line": 537,
+   "line": 538,
    "heading": "7.1 `game`",
    "kind": "section",
    "source": "dsl 0\n\n/// Nim, normal play. Stones lie in three heaps. On your turn, take\n/// one or more stones from a single heap. Whoever takes the last\n/// stone wins.\ngame nim {\n  title: \"Nim\"\n}\n",
@@ -7273,7 +7324,7 @@
    }
   },
   {
-   "line": 550,
+   "line": 551,
    "heading": "7.2 `params` (D-8)",
    "kind": "section",
    "source": "dsl 0\n\nparams {\n  /// Most stones a player may take in one turn.\n  param max_take: int 1 to 20 = 3\n\n  /// Play with open hands.\n  param open_hands: bool = false\n}\n",
@@ -7329,7 +7380,7 @@
    }
   },
   {
-   "line": 567,
+   "line": 568,
    "heading": "7.3 `players`",
    "kind": "section",
    "source": "dsl 0\n\nplayers {\n  count: 2 to 4\n}\n",
@@ -7357,7 +7408,7 @@
    }
   },
   {
-   "line": 581,
+   "line": 582,
    "heading": "Enums",
    "kind": "components_items",
    "source": "dsl 0\n\ncomponents {\n  /// The four suits.\n  enum suit { clubs, diamonds, hearts, spades }\n}\n",
@@ -7393,7 +7444,7 @@
    }
   },
   {
-   "line": 590,
+   "line": 591,
    "heading": "Tokens and cards",
    "kind": "components_items",
    "source": "dsl 0\n\ncomponents {\n  /// A plain stone. All stones are identical.\n  token stone {\n    copies: left_size + middle_size + right_size\n    start: supply\n  }\n\n  /// One card for each rank and suit: 52 cards.\n  card playing_card(rank: int 2 to 14, suit: suit) { start: box }\n}\n",
@@ -7479,7 +7530,7 @@
    }
   },
   {
-   "line": 614,
+   "line": 615,
    "heading": "Counters",
    "kind": "components_items",
    "source": "dsl 0\n\ncomponents {\n  /// Points of each player.\n  counter score per player: int 0 to 500 = 0\n\n  /// Rounds played so far.\n  counter round: int 0 to 1_000 = 0\n}\n",
@@ -7539,7 +7590,7 @@
    }
   },
   {
-   "line": 635,
+   "line": 636,
    "heading": "Graphs",
    "kind": "section",
    "source": "dsl 0\n\nboard {\n  /// The rail network.\n  graph network {\n    /// Cities on the map.\n    node city { atlanta, boston, chicago, nashville }\n\n    /// Routes between cities. A double route is two edges.\n    edge route {\n      atlanta_nashville: atlanta, nashville\n      boston_chicago: boston, chicago\n      boston_chicago_2: boston, chicago\n    }\n  }\n}\n",
@@ -7573,16 +7624,19 @@
         "name": "route",
         "edges": [
          {
+          "node": "edge",
           "name": "atlanta_nashville",
           "a": "atlanta",
           "b": "nashville"
          },
          {
+          "node": "edge",
           "name": "boston_chicago",
           "a": "boston",
           "b": "chicago"
          },
          {
+          "node": "edge",
           "name": "boston_chicago_2",
           "a": "boston",
           "b": "chicago"
@@ -7604,7 +7658,7 @@
    }
   },
   {
-   "line": 659,
+   "line": 660,
    "heading": "Grids",
    "kind": "section",
    "source": "dsl 0\n\nboard {\n  /// The playing field.\n  grid field {\n    cell square\n    width: 8\n    height: 8\n  }\n}\n",
@@ -7643,7 +7697,7 @@
    }
   },
   {
-   "line": 676,
+   "line": 677,
    "heading": "7.6 `zones`",
    "kind": "section",
    "source": "dsl 0\n\nzones {\n  /// Stones waiting to be placed during setup.\n  zone supply { visibility: public }\n\n  /// Face-down pile. Nobody sees its order, not even the owner.\n  zone pile per player {\n    visibility: hidden\n    ordered: true\n  }\n\n  /// Cards in hand, seen only by their owner.\n  zone hand per player { visibility: owner }\n}\n",
@@ -7690,7 +7744,7 @@
    }
   },
   {
-   "line": 703,
+   "line": 704,
    "heading": "7.7 `setup`",
    "kind": "section",
    "source": "dsl 0\n\nsetup {\n  shuffle box\n  deal all from box to pile\n}\n",
@@ -7732,7 +7786,7 @@
    }
   },
   {
-   "line": 714,
+   "line": 715,
    "heading": "7.8 `turn`",
    "kind": "section",
    "source": "dsl 0\n\nturn {\n  order: seats\n\n  /// Draw, then play.\n  step refill { choose: draw_card }\n  step play { choose: play_card, pass }\n}\n",
@@ -7776,7 +7830,7 @@
    }
   },
   {
-   "line": 732,
+   "line": 733,
    "heading": "7.9 `actions`",
    "kind": "section",
    "source": "dsl 0\n\nactions {\n  /// Take 1 to max_take stones from one heap.\n  action take(which: heap_name, amount: int 1 to max_take) {\n    require { count(heap(which)) >= amount }\n    effect {\n      move amount from heap(which) to taken\n    }\n  }\n}\n",
@@ -7877,7 +7931,7 @@
    }
   },
   {
-   "line": 753,
+   "line": 754,
    "heading": "7.10 `triggers`",
    "kind": "section",
    "source": "dsl 0\n\ntriggers {\n  /// When the draw pile runs out, the discards become a new one.\n  trigger reshuffle {\n    on: emptied(draw_pile)\n    when: count(discard) > 0\n    effect {\n      move all from discard to draw_pile\n      shuffle draw_pile\n    }\n  }\n}\n",
@@ -7955,7 +8009,7 @@
    }
   },
   {
-   "line": 776,
+   "line": 777,
    "heading": "7.11 `end`",
    "kind": "section",
    "source": "dsl 0\n\nend {\n  /// A player with no cards left loses.\n  condition out_of_cards per player {\n    when: count(pile(player)) == 0\n    outcome: lose(player)\n  }\n\n  /// Long games are stopped and count as a draw.\n  condition turn_limit {\n    when: turns >= max_turns\n    outcome: draw\n  }\n}\n",
@@ -8038,7 +8092,7 @@
    }
   },
   {
-   "line": 804,
+   "line": 805,
    "heading": "7.12 `scoring`",
    "kind": "section",
    "source": "dsl 0\n\nscoring {\n  // One point for every two cards left in hand.\n  final {\n    for p in players {\n      score(p) += count(hand(p)) / 2\n    }\n  }\n  rank_by: score, gems\n}\n",
@@ -8115,7 +8169,7 @@
    }
   },
   {
-   "line": 821,
+   "line": 822,
    "heading": "7.13 `invariants` (D-10)",
    "kind": "section",
    "source": "dsl 0\n\ninvariants {\n  /// Setup places every stone, so the supply stays empty.\n  invariant supply_empty_after_setup: count(supply) == 0\n}\n",
@@ -8163,7 +8217,7 @@
    }
   },
   {
-   "line": 833,
+   "line": 834,
    "heading": "7.14 `goals` (D-10)",
    "kind": "section",
    "source": "dsl 0\n\ngoals {\n  /// Nim has no luck, so a game ends within a few turns.\n  goal short_games: median(turns) in 3 to 12\n\n  /// The first player should not have a big edge.\n  goal fair_start: win_rate(seat: 1) <= 55%\n}\n",
@@ -8197,7 +8251,7 @@
         }
        ]
       },
-      "op": "in",
+      "value": null,
       "min": {
        "value": 3,
        "unit": null
@@ -8205,7 +8259,8 @@
       "max": {
        "value": 12,
        "unit": null
-      }
+      },
+      "op": "in"
      },
      {
       "node": "goal",
@@ -8222,17 +8277,19 @@
         }
        ]
       },
-      "op": "<=",
       "value": {
        "value": 55,
        "unit": "percent"
-      }
+      },
+      "min": null,
+      "max": null,
+      "op": "<="
      }
     ]
    }
   },
   {
-   "line": 925,
+   "line": 926,
    "heading": "9.1 `move`",
    "kind": "statements",
    "source": "dsl 0\n\nsetup {\n  move amount from heap(which) to taken\n  move 1 from pile(p) to battle(p)\n  move all from battle(p) to bottom of pile(actor)\n}\n",
@@ -8318,7 +8375,7 @@
    }
   },
   {
-   "line": 948,
+   "line": 949,
    "heading": "9.2 `deal`",
    "kind": "statements",
    "source": "dsl 0\n\nsetup {\n  deal all from box to pile\n  deal hand_size from deck to hand\n}\n",
@@ -8365,7 +8422,7 @@
    }
   },
   {
-   "line": 967,
+   "line": 968,
    "heading": "9.4 `let` and `roll`",
    "kind": "statements",
    "source": "dsl 0\n\nsetup {\n  let mine = top(battle(actor)).rank\n  let die = roll 1 to 6\n}\n",
@@ -8427,7 +8484,7 @@
    }
   },
   {
-   "line": 977,
+   "line": 978,
    "heading": "9.5 Assignment",
    "kind": "statements",
    "source": "dsl 0\n\nsetup {\n  score(actor) += 3\n  trains(actor) -= r.length\n  round = 0\n}\n",
@@ -8499,7 +8556,7 @@
    }
   },
   {
-   "line": 989,
+   "line": 990,
    "heading": "9.6 `if`",
    "kind": "statements",
    "source": "dsl 0\n\nsetup {\n  if mine > theirs {\n    move all from battle(p) to bottom of pile(actor)\n  } else if theirs > mine {\n    move all from battle(p) to bottom of pile(next(actor))\n  } else {\n    move all from battle(p) to bottom of pile(p)\n  }\n}\n",
@@ -8594,27 +8651,29 @@
         ]
        }
       ],
-      "else": [
-       {
-        "node": "move",
-        "amount": "all",
-        "from": {
-         "zone": "battle",
-         "key": {
-          "node": "name",
-          "name": "p"
-         }
-        },
-        "to": {
-         "zone": "pile",
-         "key": {
-          "node": "name",
-          "name": "p"
-         }
-        },
-        "bottom": true
-       }
-      ]
+      "else": {
+       "body": [
+        {
+         "node": "move",
+         "amount": "all",
+         "from": {
+          "zone": "battle",
+          "key": {
+           "node": "name",
+           "name": "p"
+          }
+         },
+         "to": {
+          "zone": "pile",
+          "key": {
+           "node": "name",
+           "name": "p"
+          }
+         },
+         "bottom": true
+        }
+       ]
+      }
      }
     ],
     "turn": null,
@@ -8627,7 +8686,7 @@
    }
   },
   {
-   "line": 1003,
+   "line": 1004,
    "heading": "9.7 `for`",
    "kind": "statements",
    "source": "dsl 0\n\nsetup {\n  for p in players {\n    move 1 from pile(p) to battle(p)\n  }\n}\n",
@@ -9075,7 +9134,7 @@
         }
        ]
       },
-      "op": "in",
+      "value": null,
       "min": {
        "value": 3,
        "unit": null
@@ -9083,7 +9142,8 @@
       "max": {
        "value": 12,
        "unit": null
-      }
+      },
+      "op": "in"
      },
      {
       "node": "goal",
@@ -9100,11 +9160,13 @@
         }
        ]
       },
-      "op": ">=",
       "value": {
        "value": 95,
        "unit": "percent"
-      }
+      },
+      "min": null,
+      "max": null,
+      "op": ">="
      }
     ]
    }
@@ -9436,37 +9498,39 @@
           ]
          }
         ],
-        "else": [
-         {
-          "node": "for",
-          "var": "p",
-          "over": {
-           "node": "name",
-           "name": "players"
-          },
-          "body": [
-           {
-            "node": "move",
-            "amount": "all",
-            "from": {
-             "zone": "battle",
-             "key": {
-              "node": "name",
-              "name": "p"
-             }
-            },
-            "to": {
-             "zone": "pile",
-             "key": {
-              "node": "name",
-              "name": "p"
-             }
-            },
-            "bottom": true
-           }
-          ]
-         }
-        ]
+        "else": {
+         "body": [
+          {
+           "node": "for",
+           "var": "p",
+           "over": {
+            "node": "name",
+            "name": "players"
+           },
+           "body": [
+            {
+             "node": "move",
+             "amount": "all",
+             "from": {
+              "zone": "battle",
+              "key": {
+               "node": "name",
+               "name": "p"
+              }
+             },
+             "to": {
+              "zone": "pile",
+              "key": {
+               "node": "name",
+               "name": "p"
+              }
+             },
+             "bottom": true
+            }
+           ]
+          }
+         ]
+        }
        }
       ]
      }
@@ -9579,11 +9643,13 @@
        "name": "skill_share",
        "args": []
       },
-      "op": "<=",
       "value": {
        "value": 2,
        "unit": "pp"
-      }
+      },
+      "min": null,
+      "max": null,
+      "op": "<="
      }
     ]
    }

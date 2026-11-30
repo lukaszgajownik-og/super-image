@@ -141,6 +141,7 @@ dsl 0
   - directly after a comma, where the newline is ignored, so a long list breaks after a comma.
 - Blank lines are allowed between items. They carry no meaning. The formatter keeps one blank line where the source has one or more, and removes blank lines directly after `{` and directly before `}`.
 - `{` must be on the same line as the header it opens (`E1011` otherwise). `}` ends a block. `else` must be on the same line as the `}` before it (`E1015` otherwise).
+- After an item its line must end. Another token there starts a second item on the line, `E1035`; `}` is not an item, so `}` there is `E1010` (expected end of line), as in `} }`. In a one-line block `{ X }` the token after `X` must be `}`: any other token is a second item, `E1035` (`{ visibility: public public }`), and the end of the line is `E1010` (expected `}`).
 
 ### 3.4 Comments and doc comments
 
@@ -158,7 +159,7 @@ An annotation is a line that starts with `@`. v0 defines one annotation, `@assum
 @assume A1 "A player may not pass. The rules never mention passing."
 ```
 
-- Shape: `@assume`, a space, an id, a space, a string literal, end of line. Anything else on an `@assume` line is `E1029`. Any other annotation name is `E1030`.
+- Shape: `@assume`, a space, an id, a space, a string literal, end of line. Anything else on an `@assume` line is `E1029`. Any other annotation name is `E1030`; an `@` that no name follows (`@ A1 "..."`) is a malformed annotation, `E1029`.
 - The id is `A` followed by a positive decimal number without leading zeros (`A1`, `A2`, `A17`). It is unique in the file (`E2030`). Ids are stable across versions of the file and the number of a removed assumption is never reused, because the questions file (US-504) and the report refer to them.
 - The text says in one or two English sentences what was assumed and why something had to be assumed.
 - An annotation applies to the item directly below it: a declaration, a property, a statement or a condition line. Several annotations may stand above one item. An annotation followed by a blank line, a comment line, `}` or the end of the file is `E1029`. Between the doc comment of a declaration and the declaration itself, annotations come after the doc comment lines:
@@ -403,7 +404,7 @@ Two restrictions that the grammar alone does not express, both checked by the pa
 - `and` and `or` must not appear at the same parenthesis level (`E1016`, help: add parentheses). `a and b and c` and `a or b or c` are fine. `not` binds tighter than both.
 - A comparison cannot be an operand of another comparison: `a < b < c` is `E1017`. (The grammar already makes `cmp_expr` non-associative; the dedicated code gives a better message.)
 
-Nesting is limited to 64 levels (`E1038`), so that no file can make a recursive parser or a recursive reader of the AST run out of stack. Every block (sections included), every parenthesised expression and call argument, every unary `-` or `not`, and every operator of a chain (`and`, `or`, `+`, `-`, `*`, `/`, `mod`, `.`) counts one level: `a + b + c` is two levels deeper than `a`. Real rules stay far below the limit: Nim reaches 6 levels, War 7.
+Nesting is limited to 20 levels (`E1038`), so that no file can make a recursive parser or a recursive reader of the AST run out of stack, and the JSON of every AST the parser accepts stays within the 128 levels that common JSON readers allow (section 13.1). The section block is level 1. Every block inside it adds one level: a declaration body, `require`, `cost`, `effect`, `final`, and the block of `if`, `else if`, `else` and `for`. In an expression, the expression itself is at the level of its item, and each of these adds one level for what it contains: parentheses, a call or comprehension (its arguments), unary `-` and `not`, a comparison or `in`, and every operator of a chain (`and`, `or`, `+`, `-`, `*`, `/`, `mod`, `.`), so `a + b + c` is two levels deeper than `a`. A range `A to B` and the key of a zone or counter reference add none. The limit is the same for every construct: a file with exactly 20 levels parses, a file with 21 is `E1038`, reported where the 21st level starts. Real rules stay far below it: Nim reaches 5 levels, War 6, and the deepest line of a Ticket to Ride rule set about 8.
 
 Precedence, from loosest to tightest: `or`; `and`; `not`; comparisons and `in`; `+ -`; `* / mod`; unary `-`; `.` and calls. Binary operators of the same level associate to the left.
 
@@ -1291,6 +1292,7 @@ The canonical form of a game is its AST in JSON (D-5). The text syntax is its re
 - Names are strings. Integers are JSON numbers (literals are limited to 2^53 − 1, section 3.8). Strings and doc texts are JSON strings after unescaping.
 - The AST is syntactic: names are not resolved. `heap(which)` is a call node whether `heap` is a zone, a counter or a function; the validator resolves it.
 - Every node may carry `"span": {"line", "column", "end_line", "end_column"}` (1-based, end exclusive, columns in Unicode scalar values). The parser writes it on every object except the root, maps and trivia entries: declarations and sections from their keyword to the closing `}`, statements, expressions, types, fields, zone refs, `@assume` entries and the other small objects of section 13.3. A reader must accept an AST without spans. Two ASTs are **equal** when they are equal after removing every `span`. This is the equality in `parse(format(x)) == parse(x)` (US-103).
+- **Depth.** The nesting limit of section 4.4 bounds the JSON too: the JSON of every AST the parser accepts is at most 90 levels of objects and arrays deep (nested `if`s are the deepest, 4 levels of JSON each). A reader that accepts 128 levels, the default limit of serde_json, reads every such AST; a reader must not need more than that, and a tool that writes an AST by other means than the parser keeps to the same limit.
 
 **Trivia.** Everything the formatter needs to reproduce a canonical file byte for byte is in the AST and part of equality. A *trivia object* has these fields:
 
@@ -1508,7 +1510,7 @@ The help texts are the typical `= help:` lines (US-004 format). Where the fix de
 | `E1035` | more than one item on a line, or code after `dsl 0` | put each item on its own line |
 | `E1036` | text in an expression | use an enum value |
 | `E1037` | name longer than 64 characters | shorten the name |
-| `E1038` | expressions or blocks nested more than 64 levels deep | split the expression with `let`, or simplify the nesting |
+| `E1038` | blocks or expressions nested more than 20 levels deep (section 4.4) | simplify the nesting |
 
 ### 15.2 Validation (`E2xxx`, `W2xxx`)
 
@@ -1660,4 +1662,4 @@ Change log:
 | Version | Story | Change |
 |---|---|---|
 | 0 | US-101 | First version |
-| 0 | US-102 | `E1038` and the nesting limit of section 4.4. Section 13: edges are nodes with `doc` and trivia, `end_comments` of `if` live in its branches, comments without a place of their own go to `comments`, `blank_line_before` is fixed to `false` for first items and sections, spans on every object, absent required sections are `null`. The JSON Schema is `crates/rs-dsl/schema/ast.schema.json` |
+| 0 | US-102 | `E1038` and the nesting limit of 20 levels of section 4.4, the same for every construct; the depth contract of section 13.1. Rulings on the first error: `}` where an item's line must end is `E1010`, a second item in a one-line block `E1035`, `@` without a name `E1029` (sections 3.3, 3.5). Section 13: edges are nodes with `doc` and trivia, `end_comments` of `if` live in its branches, comments without a place of their own go to `comments`, `blank_line_before` is fixed to `false` for first items and sections, spans on every object, absent required sections are `null`. The JSON Schema is `crates/rs-dsl/schema/ast.schema.json` |

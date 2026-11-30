@@ -161,9 +161,8 @@ pub(crate) enum Kind {
     Annotation(Annotation),
     /// Punctuation.
     Punct(Punct),
-    /// A line end. `comment` is the text after `//` on that line; `code` is
-    /// `true` when the line had anything other than a comment.
-    Nl { comment: Option<String>, code: bool },
+    /// A line end. `comment` is the text after `//` on that line.
+    Nl { comment: Option<String> },
     /// End of file.
     Eof,
 }
@@ -440,33 +439,23 @@ pub(crate) fn lex(text: &str) -> Result<Vec<Token>, Diagnostic> {
         let number = u32_of(index).saturating_add(1);
         let is_last = index.saturating_add(1) == count;
         let comment = lex_line(&mut lx, line, number)?;
-        let line_has_code = lx
-            .tokens
-            .last()
-            .is_some_and(|t| t.span.line == number && !matches!(t.kind, Kind::Nl { .. }));
-        if is_last {
-            if let Some(c) = comment {
-                lx.pending.push(c);
-            }
-            let end = u32_of(line.chars().count()).saturating_add(1);
-            lx.push(Kind::Eof, Span::point(number, end), String::new());
-            break;
-        }
+        let end = u32_of(line.chars().count()).saturating_add(1);
         if lx.depth > 0 || lx.last_is_comma() {
             if let Some(c) = comment {
                 lx.pending.push(c);
             }
-            continue;
+        } else if !is_last || !line.is_empty() {
+            // A last line without a final newline ends like any other line,
+            // so `x` and `x` + "\n" give the same tokens.
+            lx.push(
+                Kind::Nl { comment },
+                Span::point(number, end),
+                String::new(),
+            );
         }
-        let end = u32_of(line.chars().count()).saturating_add(1);
-        lx.push(
-            Kind::Nl {
-                comment,
-                code: line_has_code,
-            },
-            Span::point(number, end),
-            String::new(),
-        );
+        if is_last {
+            lx.push(Kind::Eof, Span::point(number, end), String::new());
+        }
     }
     Ok(lx.tokens)
 }
@@ -1001,7 +990,7 @@ mod tests {
         assert_eq!(toks[4].inner, vec![" x".to_owned()]);
         assert!(matches!(
             k[6],
-            Kind::Nl { comment: Some(c), code: true } if c == " y"
+            Kind::Nl { comment: Some(c) } if c == " y"
         ));
         assert!(matches!(k.last(), Some(Kind::Eof)));
     }

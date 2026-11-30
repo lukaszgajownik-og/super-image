@@ -11,20 +11,31 @@ mod tester_common;
 
 use tester_common::*;
 
-// US-102 N-8 N-10: parsing, serialising and dropping the deepest files
-// fits in 1 MiB of stack, in debug builds too (CI runs `cargo test` in
-// debug on Windows, and a debug `rulesmith check` parses on the main
-// thread). Files deeper than the limit must stop at E1038 before the
-// stack runs out.
+// US-102 N-8 N-10: parsing, serialising, reading back and dropping the
+// deepest files fits in 1 MiB of stack, in debug builds too (CI runs `cargo
+// test` in debug on Windows, and a debug `rulesmith check` parses on the
+// main thread). Exactly MAX_DEPTH levels parse; files deeper than the limit
+// stop at E1038 before the stack runs out. (Changed in the fix round of
+// US-102: the depths follow `rs_dsl::MAX_DEPTH` instead of 64, and the
+// outcome of each file is asserted.)
 #[test]
 fn us102_deepest_files_fit_in_1mib_stack() {
-    for n in [62, 63, 64, 1000] {
+    let max = rs_dsl::MAX_DEPTH as usize;
+    for n in [max - 2, max - 1, max, max + 1, 1000] {
         for (what, src) in deep_expressions(n) {
             on_stack(WINDOWS_MAIN_STACK, move || {
                 let r = rs_dsl::parse(&src);
-                if let Ok(p) = &r {
-                    let text = serde_json::to_string(p).unwrap();
-                    assert!(!text.is_empty(), "{what}");
+                match &r {
+                    Ok(p) => {
+                        assert!(n < max, "{what}: {} levels accepted", n + 1);
+                        let text = serde_json::to_string(p).unwrap();
+                        let back: rs_dsl::Program = serde_json::from_str(&text).unwrap();
+                        assert_eq!(&back, p, "{what}");
+                    }
+                    Err(d) => {
+                        assert!(n >= max, "{what}: {} levels rejected: {d:?}", n + 1);
+                        assert_eq!(d.code, rs_dsl::Code::E1038, "{what}");
+                    }
                 }
                 drop(r);
             });

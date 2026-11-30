@@ -6,6 +6,12 @@
 //! with a parser library so that every typical mistake gets its own code,
 //! location and help (D-7), and so that comments and blank lines can be kept
 //! exactly where section 13.1 puts them.
+//!
+//! **Stack.** The parser is recursive, so its depth is bounded by
+//! [`MAX_DEPTH`] and its frames are kept small, also in debug builds (N-8):
+//! errors are boxed and built in `#[cold]` functions outside the recursive
+//! path, tokens are never cloned, and every statement kind has its own
+//! function.
 
 use std::collections::BTreeMap;
 
@@ -19,12 +25,32 @@ use crate::ast::{
 };
 use crate::diagnostic::{Code, Diagnostic};
 use crate::lexer::{Kind, Punct, Token};
-use crate::span::Span;
+use crate::span::{NodeSpan, Span};
 
-type PResult<T> = Result<T, Diagnostic>;
+/// Errors are boxed: a `Result` of the size of a pointer keeps the frames
+/// of the recursive functions small.
+type PResult<T> = Result<T, Box<Diagnostic>>;
 
 /// The items of a property block: key, value and trivia.
 type Props = Vec<(&'static str, Prop, Ctx)>;
+
+/// Deepest nesting of blocks and expressions (section 4.4), which bounds the
+/// depth of the AST and of its JSON.
+///
+/// The section block is level 1. Every nested block (`if`, `else if`,
+/// `else`, `for`, a declaration body, `require`, `cost`, `effect`, `final`),
+/// parenthesis, call or comprehension, unary `-` or `not`, comparison or
+/// `in`, and every operator of a chain (`and`, `or`, `+`, `-`, `*`, `/`,
+/// `mod`, `.`) adds one.
+///
+/// The value keeps every reader of an accepted file safe, measured in debug
+/// builds for each construct at exactly this depth: the recursive parser
+/// with serialisation and reading back needs at most 340 KiB of stack (a
+/// third of the 1 MiB main thread of Windows), and the deepest JSON, nested
+/// `if`s at 4 levels of JSON each, is 81 levels deep, within the default
+/// recursion limit of serde_json (128). Real rules need far fewer: Nim
+/// reaches 5, War 6.
+pub const MAX_DEPTH: u32 = 20;
 
 /// Sections in their required order (section 5.1).
 const SECTIONS: [&str; 14] = [
@@ -45,7 +71,7 @@ const SECTIONS: [&str; 14] = [
 ];
 
 /// Parses the tokens of a whole file.
-pub(crate) fn parse_tokens(tokens: Vec<Token>) -> PResult<Program> {
+pub(crate) fn parse_tokens(tokens: Vec<Token>) -> Result<Program, Diagnostic> {
     let eof = tokens
         .last()
         .cloned()
@@ -64,7 +90,7 @@ pub(crate) fn parse_tokens(tokens: Vec<Token>) -> PResult<Program> {
         last: Span::point(1, 1),
         depth: 0,
     };
-    parser.program()
+    parser.program().map_err(|d| *d)
 }
 
 // ---------------------------------------------------------------------------
@@ -206,40 +232,21 @@ impl KeyCheck {
 
     fn see(&mut self, key: &'static str, span: Span) -> PResult<()> {
         if self.seen.contains(&key) && !self.rules.repeat.contains(&key) {
-            return Err(
-                Diagnostic::new(Code::E1025, span, format!("duplicate property `{key}`"))
-                    .help(format!("remove one of the two `{key}` lines")),
-            );
+            return Err(err_duplicate_property(key, span));
         }
         let mine = self.index(key);
         if let Some(later) = self.seen.iter().find(|k| self.index(k) > mine) {
-            return Err(Diagnostic::new(
-                Code::E1028,
-                span,
-                format!("`{key}` is out of order in `{}`", self.rules.owner),
-            )
-            .help(format!(
-                "move `{key}` above `{later}`; the order is {}",
-                self.rules.order.join(", ")
-            )));
+            return Err(err_out_of_order(key, later, self.rules, span));
         }
         self.seen.push(key);
         Ok(())
     }
 
     fn finish(&self, header: Span) -> PResult<()> {
-        if let Some(key) = self.rules.required.iter().find(|k| !self.seen.contains(k)) {
-            let what = if matches!(*key, "node" | "step") {
-                format!("missing required `{key}` in `{}`", self.rules.owner)
-            } else {
-                format!(
-                    "missing required property `{key}` in `{}`",
-                    self.rules.owner
-                )
-            };
-            return Err(Diagnostic::new(Code::E1027, header, what).help(missing_help(key)));
+        match self.rules.required.iter().find(|k| !self.seen.contains(k)) {
+            Some(key) => Err(err_missing(key, self.rules.owner, header)),
+            None => Ok(()),
         }
-        Ok(())
     }
 }
 
@@ -278,6 +285,422 @@ fn closest<'a>(word: &str, options: &[&'a str]) -> Option<&'a str> {
         .filter(|(d, _)| *d <= limit)
         .min_by_key(|(d, _)| *d)
         .map(|(_, o)| o)
+}
+
+// ---------------------------------------------------------------------------
+// Diagnostics. Each is built in a cold function that is never inlined, so
+// that the recursive functions do not carry their temporaries on the stack.
+// ---------------------------------------------------------------------------
+
+fn boxed(d: Diagnostic) -> Box<Diagnostic> {
+    Box::new(d)
+}
+
+#[cold]
+#[inline(never)]
+fn doc_error(span: Span) -> Box<Diagnostic> {
+    boxed(
+        Diagnostic::new(
+            Code::E1031,
+            span,
+            "doc comment not followed by a declaration",
+        )
+        .label("`///` belongs directly above a declaration")
+        .help("use `//`, or move the `///` lines directly above a declaration"),
+    )
+}
+
+#[cold]
+#[inline(never)]
+fn assume_error(span: Span) -> Box<Diagnostic> {
+    boxed(
+        Diagnostic::new(Code::E1029, span, "`@assume` not directly above an item")
+            .help("write `@assume A1 \"text\"` directly above the line it is about"),
+    )
+}
+
+#[cold]
+#[inline(never)]
+fn err_duplicate_property(key: &str, span: Span) -> Box<Diagnostic> {
+    boxed(
+        Diagnostic::new(Code::E1025, span, format!("duplicate property `{key}`"))
+            .help(format!("remove one of the two `{key}` lines")),
+    )
+}
+
+#[cold]
+#[inline(never)]
+fn err_out_of_order(key: &str, later: &str, rules: &Rules, span: Span) -> Box<Diagnostic> {
+    boxed(
+        Diagnostic::new(
+            Code::E1028,
+            span,
+            format!("`{key}` is out of order in `{}`", rules.owner),
+        )
+        .help(format!(
+            "move `{key}` above `{later}`; the order is {}",
+            rules.order.join(", ")
+        )),
+    )
+}
+
+#[cold]
+#[inline(never)]
+fn err_missing(key: &str, owner: &str, header: Span) -> Box<Diagnostic> {
+    let what = if matches!(key, "node" | "step") {
+        format!("missing required `{key}` in `{owner}`")
+    } else {
+        format!("missing required property `{key}` in `{owner}`")
+    };
+    boxed(Diagnostic::new(Code::E1027, header, what).help(missing_help(key)))
+}
+
+#[cold]
+#[inline(never)]
+fn err_unknown_property(word: &str, rules: &Rules, span: Span) -> Box<Diagnostic> {
+    let mut help = format!("`{}` takes: {}", rules.owner, rules.order.join(", "));
+    if let Some(c) = closest(word, rules.order) {
+        help.push_str(&format!("; did you mean `{c}`?"));
+    }
+    boxed(
+        Diagnostic::new(
+            Code::E1026,
+            span,
+            format!("unknown property `{word}` in `{}`", rules.owner),
+        )
+        .help(help),
+    )
+}
+
+#[cold]
+#[inline(never)]
+fn err_keyword_as_name(word: &str, span: Span) -> Box<Diagnostic> {
+    boxed(
+        Diagnostic::new(
+            Code::E1018,
+            span,
+            format!("keyword `{word}` used as a name"),
+        )
+        .label("this word is reserved")
+        .help(format!("pick another name, for example `{word}_zone`")),
+    )
+}
+
+#[cold]
+#[inline(never)]
+fn err_depth(span: Span) -> Box<Diagnostic> {
+    boxed(
+        Diagnostic::new(
+            Code::E1038,
+            span,
+            format!("nesting is deeper than {MAX_DEPTH} levels"),
+        )
+        .label("the limit of section 4.4 is reached here")
+        .help("simplify the nesting"),
+    )
+}
+
+#[cold]
+#[inline(never)]
+fn err_more_than_one(span: Span) -> Box<Diagnostic> {
+    boxed(
+        Diagnostic::new(Code::E1035, span, "more than one item on a line")
+            .label("a new item starts here")
+            .help("put each item on its own line"),
+    )
+}
+
+#[cold]
+#[inline(never)]
+fn err_rbrace_at_end_of_item(span: Span) -> Box<Diagnostic> {
+    boxed(
+        Diagnostic::new(Code::E1010, span, "expected end of line, found `}`")
+            .help("put `}` on its own line"),
+    )
+}
+
+#[cold]
+#[inline(never)]
+fn err_brace_on_next_line(span: Span) -> Box<Diagnostic> {
+    boxed(
+        Diagnostic::new(
+            Code::E1011,
+            span,
+            "`{` must be on the same line as its header",
+        )
+        .help("move `{` to the end of the previous line"),
+    )
+}
+
+#[cold]
+#[inline(never)]
+fn err_empty_block(span: Span) -> Box<Diagnostic> {
+    boxed(
+        Diagnostic::new(Code::E1010, span, "empty block `{}`")
+            .label("a block has at least one item, or is written over two lines")
+            .help("put `}` on its own line, or remove the empty block"),
+    )
+}
+
+#[cold]
+#[inline(never)]
+fn err_unclosed_block(span: Span, open_line: u32) -> Box<Diagnostic> {
+    boxed(
+        Diagnostic::new(Code::E1010, span, "expected `}`, found end of file")
+            .label("the block is not closed")
+            .help(format!(
+                "close the block opened at line {open_line} with `}}`"
+            )),
+    )
+}
+
+#[cold]
+#[inline(never)]
+fn err_one_line_unclosed(tok: &Token) -> Box<Diagnostic> {
+    boxed(
+        Diagnostic::new(
+            Code::E1010,
+            tok.span,
+            format!("expected `}}`, found {}", tok.describe()),
+        )
+        .help("close the block on this line, or put the item on its own line"),
+    )
+}
+
+#[cold]
+#[inline(never)]
+fn err_empty_parens(span: Span) -> Box<Diagnostic> {
+    boxed(
+        Diagnostic::new(Code::E1034, span, "empty parentheses after an action name")
+            .help("remove `()`"),
+    )
+}
+
+#[cold]
+#[inline(never)]
+fn err_header_value(span: Span) -> Box<Diagnostic> {
+    boxed(
+        Diagnostic::new(Code::E1002, span, "missing DSL version header")
+            .help("add `dsl 0` as the first line"),
+    )
+}
+
+#[cold]
+#[inline(never)]
+fn err_after_header(span: Span) -> Box<Diagnostic> {
+    boxed(
+        Diagnostic::new(Code::E1035, span, "code after `dsl 0`")
+            .help("put each item on its own line"),
+    )
+}
+
+#[cold]
+#[inline(never)]
+fn err_duplicate_section(name: &str, span: Span) -> Box<Diagnostic> {
+    boxed(
+        Diagnostic::new(Code::E1023, span, format!("duplicate section `{name}`"))
+            .help(format!("merge the two `{name}` sections into one")),
+    )
+}
+
+#[cold]
+#[inline(never)]
+fn err_section_order(name: &str, later: &str, span: Span) -> Box<Diagnostic> {
+    boxed(
+        Diagnostic::new(
+            Code::E1022,
+            span,
+            format!("section `{name}` is out of order"),
+        )
+        .label(format!("`{name}` comes before `{later}`"))
+        .help(format!("move `{name}` above `{later}`")),
+    )
+}
+
+#[cold]
+#[inline(never)]
+fn unknown_section(word: &str, span: Span) -> Box<Diagnostic> {
+    let mut help = format!("use one of: {}", SECTIONS.join(", "));
+    if let Some(c) = closest(word, &SECTIONS) {
+        help = format!("did you mean `{c}`? {help}");
+    }
+    boxed(Diagnostic::new(Code::E1024, span, format!("unknown section `{word}`")).help(help))
+}
+
+#[cold]
+#[inline(never)]
+fn else_error(span: Span) -> Box<Diagnostic> {
+    boxed(
+        Diagnostic::new(
+            Code::E1015,
+            span,
+            "`else` must be on the same line as the `}` before it",
+        )
+        .help("put `else` on the line of the `}` before it, as `} else {`"),
+    )
+}
+
+#[cold]
+#[inline(never)]
+fn elif_error(word: &str, span: Span) -> Box<Diagnostic> {
+    boxed(
+        Diagnostic::new(Code::E1015, span, format!("`{word}` is not a keyword"))
+            .help("write `else if`"),
+    )
+}
+
+#[cold]
+#[inline(never)]
+fn roll_error(span: Span) -> Box<Diagnostic> {
+    boxed(
+        Diagnostic::new(Code::E1033, span, "`roll` inside an expression")
+            .label("randomness only in `let x = roll A to B`")
+            .help("write `let x = roll A to B` on its own line and use `x`"),
+    )
+}
+
+#[cold]
+#[inline(never)]
+fn err_assign_in_condition(span: Span) -> Box<Diagnostic> {
+    boxed(
+        Diagnostic::new(Code::E1012, span, "expected `==` in a condition, found `=`")
+            .label("`=` changes state; conditions compare")
+            .help("replace `=` with `==`"),
+    )
+}
+
+#[cold]
+#[inline(never)]
+fn err_mixed_and_or(op: BinaryOp, first: BinaryOp, span: Span) -> Box<Diagnostic> {
+    boxed(
+        Diagnostic::new(
+            Code::E1016,
+            span,
+            "`and` and `or` mixed without parentheses",
+        )
+        .label(format!("`{}` after `{}`", op.as_str(), first.as_str()))
+        .help("add parentheses: `(a and b) or c`"),
+    )
+}
+
+#[cold]
+#[inline(never)]
+fn err_chained(span: Span) -> Box<Diagnostic> {
+    boxed(
+        Diagnostic::new(Code::E1017, span, "chained comparison")
+            .label("a comparison cannot be compared again")
+            .help("split it with `and`: `a < b and b < c`"),
+    )
+}
+
+#[cold]
+#[inline(never)]
+fn err_string_in_expr(span: Span) -> Box<Diagnostic> {
+    boxed(
+        Diagnostic::new(Code::E1036, span, "text in an expression")
+            .label("logic uses enums, never text")
+            .help("use an enum value"),
+    )
+}
+
+/// `E1010` (or the more precise code for the token found) at `tok`.
+#[cold]
+#[inline(never)]
+fn err_unexpected(tok: &Token, expected: &str) -> Box<Diagnostic> {
+    boxed(match &tok.kind {
+        Kind::Percent(_) | Kind::Pp(_) => Diagnostic::new(
+            Code::E1021,
+            tok.span,
+            format!("`{}` outside `goals`", tok.text),
+        )
+        .label("rules use integers")
+        .help("rules use integers, percentages belong in `goals`"),
+        Kind::Doc(_) => return doc_error(tok.span),
+        Kind::Annotation(_) => return assume_error(tok.span),
+        Kind::Nl { .. } | Kind::Eof => Diagnostic::new(
+            Code::E1010,
+            tok.span,
+            format!("expected {expected}, found {}", tok.describe()),
+        )
+        .help(format!("insert {expected} here")),
+        _ => {
+            let found = tok.describe();
+            Diagnostic::new(
+                Code::E1010,
+                tok.span,
+                format!("expected {expected}, found {found}"),
+            )
+            .help(format!(
+                "insert {expected} before {found}, or remove {found}"
+            ))
+        }
+    })
+}
+
+/// What was expected instead of `tok`, where a name belongs.
+#[cold]
+#[inline(never)]
+fn err_not_a_name(tok: &Token, what: &str) -> Box<Diagnostic> {
+    match &tok.kind {
+        Kind::Keyword(k) => err_keyword_as_name(k, tok.span),
+        _ => err_unexpected(tok, what),
+    }
+}
+
+#[cold]
+#[inline(never)]
+fn err_expected_punct(tok: &Token, p: Punct) -> Box<Diagnostic> {
+    err_unexpected(tok, &format!("`{}`", p.as_str()))
+}
+
+#[cold]
+#[inline(never)]
+fn err_expected_kw(tok: &Token, kw: &str) -> Box<Diagnostic> {
+    err_unexpected(tok, &format!("`{kw}`"))
+}
+
+#[cold]
+#[inline(never)]
+fn err_not_a_declaration(
+    tok: &Token,
+    colon: bool,
+    owner: &str,
+    keywords: &[&str],
+) -> Box<Diagnostic> {
+    let list = keywords
+        .iter()
+        .map(|k| format!("`{k}`"))
+        .collect::<Vec<_>>()
+        .join(" or ");
+    if let (Kind::Ident(w), true) = (&tok.kind, colon) {
+        return boxed(
+            Diagnostic::new(
+                Code::E1026,
+                tok.span,
+                format!("unknown property `{w}` in `{owner}`"),
+            )
+            .help(format!("`{owner}` takes {list} declarations")),
+        );
+    }
+    err_unexpected(tok, &list)
+}
+
+#[cold]
+#[inline(never)]
+fn err_not_a_property(tok: &Token, rules: &Rules) -> Box<Diagnostic> {
+    let list = rules
+        .order
+        .iter()
+        .map(|k| format!("`{k}`"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    err_unexpected(tok, &format!("one of {list}"))
+}
+
+#[cold]
+#[inline(never)]
+fn err_colon_after(tok: &Token, key: &str) -> Box<Diagnostic> {
+    err_unexpected(tok, &format!("`:` after `{key}`"))
 }
 
 // ---------------------------------------------------------------------------
@@ -373,26 +796,30 @@ impl Leading {
     }
 }
 
-fn doc_error(span: Span) -> Diagnostic {
-    Diagnostic::new(
-        Code::E1031,
-        span,
-        "doc comment not followed by a declaration",
-    )
-    .label("`///` belongs directly above a declaration")
-    .help("use `//`, or move the `///` lines directly above a declaration")
-}
-
-fn assume_error(span: Span) -> Diagnostic {
-    Diagnostic::new(Code::E1029, span, "`@assume` not directly above an item")
-        .help("write `@assume A1 \"text\"` directly above the line it is about")
-}
-
 /// The block an item opened.
 struct BlockInfo {
     multiline: bool,
     open_comment: Option<String>,
     end_comments: Vec<String>,
+}
+
+/// How a block starts.
+enum Opened {
+    /// `{ X }` on one line.
+    OneLine,
+    /// `{` and a line end.
+    MultiLine {
+        open_line: u32,
+        open_comment: Option<String>,
+    },
+}
+
+/// What follows in a multi-line block.
+enum Next {
+    /// An item, with its doc comment and trivia.
+    Item(Box<Ctx>),
+    /// The closing `}` (consumed), with the comments before it.
+    End(Vec<String>),
 }
 
 /// One parsed item of a block with its trivia.
@@ -503,19 +930,9 @@ struct Parser {
     frames: Vec<Vec<String>>,
     /// Span of the last token consumed that is not a newline.
     last: Span,
-    /// Nesting of expressions and blocks being parsed.
+    /// Levels of section 4.4 being parsed.
     depth: u32,
 }
-
-/// Deepest nesting of expressions and blocks, which bounds the depth of the
-/// AST. The parser is recursive, and so are the consumers of the AST (drop,
-/// serialisation, the validator, the engine), so without a limit a long run
-/// of `(`, or a chain like `1 + 1 + ... + 1`, would overflow the stack
-/// (N-8). Every block, parenthesised or argument expression, unary operator
-/// and operator of a chain (`and`, `+`, `*`, `.`) counts one level. 64
-/// levels fit in a 1 MiB stack in release builds and in the 2 MiB stack of
-/// a test thread in debug builds.
-pub const MAX_DEPTH: u32 = 64;
 
 /// Property values, typed by key.
 enum Prop {
@@ -548,32 +965,52 @@ impl Parser {
             .unwrap_or(&self.eof)
     }
 
-    fn advance(&mut self) -> Token {
-        let t = self.tok().clone();
-        if self.pos < self.toks.len() && !matches!(t.kind, Kind::Eof) {
-            self.pos = self.pos.saturating_add(1);
-            if !t.inner.is_empty()
-                && let Some(frame) = self.frames.last_mut()
-            {
-                frame.extend(t.inner.iter().cloned());
-            }
+    /// Consumes the current token and returns its span. Its inner comments
+    /// go to the item being parsed.
+    fn advance(&mut self) -> Span {
+        let Some(t) = self.toks.get_mut(self.pos) else {
+            return self.eof.span;
+        };
+        let span = t.span;
+        if matches!(t.kind, Kind::Eof) {
+            return span;
         }
-        if !matches!(t.kind, Kind::Nl { .. }) {
-            self.last = t.span;
+        let newline = matches!(t.kind, Kind::Nl { .. });
+        let inner = core::mem::take(&mut t.inner);
+        self.pos = self.pos.saturating_add(1);
+        if !inner.is_empty()
+            && let Some(frame) = self.frames.last_mut()
+        {
+            frame.extend(inner);
         }
-        t
+        if !newline {
+            self.last = span;
+        }
+        span
+    }
+
+    /// The span from `start` to the last token consumed.
+    fn node_span(&self, start: Span) -> NodeSpan {
+        NodeSpan(start.to(self.last))
+    }
+
+    fn keyword(&self) -> Option<&'static str> {
+        match self.tok().kind {
+            Kind::Keyword(k) => Some(k),
+            _ => None,
+        }
     }
 
     fn at_kw(&self, kw: &str) -> bool {
-        matches!(self.tok().kind, Kind::Keyword(k) if k == kw)
+        self.keyword() == Some(kw)
     }
 
     fn at_p(&self, p: Punct) -> bool {
-        self.tok().kind == Kind::Punct(p)
+        matches!(self.tok().kind, Kind::Punct(q) if q == p)
     }
 
     fn peek_p(&self, n: usize, p: Punct) -> bool {
-        self.peek(n).kind == Kind::Punct(p)
+        matches!(self.peek(n).kind, Kind::Punct(q) if q == p)
     }
 
     fn at_nl(&self) -> bool {
@@ -584,54 +1021,15 @@ impl Parser {
         matches!(self.tok().kind, Kind::Eof)
     }
 
-    // -- errors -----------------------------------------------------------
-
-    fn unexpected(&self, expected: &str) -> Diagnostic {
-        let t = self.tok();
-        match &t.kind {
-            Kind::Percent(_) | Kind::Pp(_) => {
-                Diagnostic::new(Code::E1021, t.span, format!("`{}` outside `goals`", t.text))
-                    .label("rules use integers")
-                    .help("rules use integers, percentages belong in `goals`")
-            }
-            Kind::Doc(_) => doc_error(t.span),
-            Kind::Annotation(_) => assume_error(t.span),
-            Kind::Nl { .. } | Kind::Eof => Diagnostic::new(
-                Code::E1010,
-                t.span,
-                format!("expected {expected}, found {}", t.describe()),
-            )
-            .help(format!("insert {expected} here")),
-            _ => {
-                let found = t.describe();
-                Diagnostic::new(
-                    Code::E1010,
-                    t.span,
-                    format!("expected {expected}, found {found}"),
-                )
-                .help(format!(
-                    "insert {expected} before {found}, or remove {found}"
-                ))
-            }
-        }
+    fn unexpected(&self, expected: &str) -> Box<Diagnostic> {
+        err_unexpected(self.tok(), expected)
     }
 
-    fn more_than_one(&self) -> Diagnostic {
-        Diagnostic::new(Code::E1035, self.tok().span, "more than one item on a line")
-            .label("a new item starts here")
-            .help("put each item on its own line")
-    }
-
-    /// One level deeper; `E1038` beyond [`MAX_DEPTH`].
+    /// One level deeper (section 4.4); `E1038` beyond [`MAX_DEPTH`].
     fn enter(&mut self) -> PResult<()> {
         self.depth = self.depth.saturating_add(1);
         if self.depth > MAX_DEPTH {
-            return Err(Diagnostic::new(
-                Code::E1038,
-                self.tok().span,
-                format!("nesting is deeper than {MAX_DEPTH} levels"),
-            )
-            .help("split the expression with `let`, or move nested blocks into a trigger"));
+            return Err(err_depth(self.tok().span));
         }
         Ok(())
     }
@@ -649,59 +1047,44 @@ impl Parser {
 
     fn expect_p(&mut self, p: Punct) -> PResult<Span> {
         if self.at_p(p) {
-            Ok(self.advance().span)
+            Ok(self.advance())
         } else {
-            Err(self.unexpected(&format!("`{}`", p.as_str())))
+            Err(err_expected_punct(self.tok(), p))
         }
     }
 
     fn expect_kw(&mut self, kw: &str) -> PResult<Span> {
         if self.at_kw(kw) {
-            Ok(self.advance().span)
+            Ok(self.advance())
         } else {
-            Err(self.unexpected(&format!("`{kw}`")))
+            Err(err_expected_kw(self.tok(), kw))
         }
     }
 
     /// An identifier; a keyword here is `E1018`.
     fn ident(&mut self, what: &str) -> PResult<(String, Span)> {
-        let t = self.tok().clone();
-        match &t.kind {
-            Kind::Ident(w) => {
-                self.advance();
-                Ok((w.clone(), t.span))
-            }
-            Kind::Keyword(k) => {
-                Err(
-                    Diagnostic::new(Code::E1018, t.span, format!("keyword `{k}` used as a name"))
-                        .label("this word is reserved")
-                        .help(format!("pick another name, for example `{k}_zone`")),
-                )
-            }
-            _ => Err(self.unexpected(what)),
+        if let Kind::Ident(w) = &self.tok().kind {
+            let w = w.clone();
+            return Ok((w, self.advance()));
         }
+        Err(err_not_a_name(self.tok(), what))
     }
 
     fn string(&mut self) -> PResult<String> {
-        let t = self.tok().clone();
-        match t.kind {
-            Kind::Str(s) => {
-                self.advance();
-                Ok(s)
-            }
-            _ => Err(self.unexpected("a string in double quotes")),
+        if let Kind::Str(s) = &self.tok().kind {
+            let s = s.clone();
+            self.advance();
+            return Ok(s);
         }
+        Err(self.unexpected("a string in double quotes"))
     }
 
     fn int_lit(&mut self) -> PResult<u64> {
-        let t = self.tok().clone();
-        match t.kind {
-            Kind::Int(v) => {
-                self.advance();
-                Ok(u64::try_from(v).unwrap_or(0))
-            }
-            _ => Err(self.unexpected("an integer")),
+        if let Kind::Int(v) = self.tok().kind {
+            self.advance();
+            return Ok(u64::try_from(v).unwrap_or(0));
         }
+        Err(self.unexpected("an integer"))
     }
 
     // -- trivia -----------------------------------------------------------
@@ -712,9 +1095,16 @@ impl Parser {
         }
     }
 
+    /// Moves the inner comments of the item just parsed into its trivia.
+    fn pop_frame(&mut self, ctx: &mut Ctx) {
+        if let Some(inner) = self.frames.pop() {
+            ctx.trivia.comments.extend(inner);
+        }
+    }
+
     /// Skips newlines inside a list, keeping their comments as inner ones.
     fn skip_list_newlines(&mut self) {
-        while let Kind::Nl { comment, .. } = &self.tok().kind {
+        while let Kind::Nl { comment } = &self.tok().kind {
             let comment = comment.clone();
             self.advance();
             if let Some(c) = comment {
@@ -727,14 +1117,15 @@ impl Parser {
     fn leading(&mut self) -> PResult<Leading> {
         let mut lead = Leading::default();
         loop {
-            let t = self.tok().clone();
-            match t.kind {
-                Kind::Nl { comment, .. } => {
-                    if let Some(span) = lead.doc_span {
-                        return Err(doc_error(span));
+            let span = self.tok().span;
+            match &self.tok().kind {
+                Kind::Nl { comment } => {
+                    let comment = comment.clone();
+                    if let Some(s) = lead.doc_span {
+                        return Err(doc_error(s));
                     }
-                    if let Some(span) = lead.assume_span {
-                        return Err(assume_error(span));
+                    if let Some(s) = lead.assume_span {
+                        return Err(assume_error(s));
                     }
                     match comment {
                         Some(c) => lead.comments.push(c),
@@ -743,47 +1134,50 @@ impl Parser {
                     self.advance();
                 }
                 Kind::Doc(text) => {
+                    let text = text.clone();
                     if lead.assume_span.is_some() {
                         // Doc comment lines come before annotations.
-                        return Err(doc_error(t.span));
+                        return Err(doc_error(span));
                     }
                     lead.docs.push(text);
-                    lead.doc_span.get_or_insert(t.span);
+                    lead.doc_span.get_or_insert(span);
                     self.advance();
-                    match self.tok().kind {
-                        Kind::Nl { .. } => {
-                            self.advance();
-                        }
-                        Kind::Eof => {}
-                        _ => return Err(doc_error(t.span)),
-                    }
+                    self.line_after_prefix(span, true)?;
                 }
                 Kind::Annotation(a) => {
-                    lead.assume.push(Assume {
-                        id: a.id,
-                        text: a.text,
-                        span: t.span,
-                    });
-                    lead.assume_span.get_or_insert(t.span);
+                    let assume = Assume {
+                        id: a.id.clone(),
+                        text: a.text.clone(),
+                        span: NodeSpan(span),
+                    };
+                    lead.assume.push(assume);
+                    lead.assume_span.get_or_insert(span);
                     self.advance();
-                    match self.tok().kind {
-                        Kind::Nl { .. } => {
-                            self.advance();
-                        }
-                        Kind::Eof => {}
-                        _ => return Err(assume_error(t.span)),
-                    }
+                    self.line_after_prefix(span, false)?;
                 }
                 _ => return Ok(lead),
             }
         }
     }
 
+    /// A doc comment or `@assume` line ends with its line.
+    fn line_after_prefix(&mut self, span: Span, doc: bool) -> PResult<()> {
+        match self.tok().kind {
+            Kind::Nl { .. } => {
+                self.advance();
+                Ok(())
+            }
+            Kind::Eof => Ok(()),
+            _ if doc => Err(doc_error(span)),
+            _ => Err(assume_error(span)),
+        }
+    }
+
     /// Consumes the end of an item's line and keeps its comment.
     fn end_item(&mut self, ctx: &mut Ctx) -> PResult<()> {
-        let t = self.tok().clone();
-        match t.kind {
-            Kind::Nl { comment, .. } => {
+        match &self.tok().kind {
+            Kind::Nl { comment } => {
+                let comment = comment.clone();
                 self.advance();
                 if let Some(c) = comment {
                     if !ctx.multiline && ctx.trivia.trailing_comment.is_none() {
@@ -797,13 +1191,9 @@ impl Parser {
                 Ok(())
             }
             Kind::Eof => Ok(()),
-            Kind::Punct(Punct::RBrace) => {
-                Err(
-                    Diagnostic::new(Code::E1010, t.span, "expected end of line, found `}`")
-                        .help("put `}` on its own line"),
-                )
-            }
-            _ => Err(self.more_than_one()),
+            // `}` is not an item: section 3.3.
+            Kind::Punct(Punct::RBrace) => Err(err_rbrace_at_end_of_item(self.tok().span)),
+            _ => Err(err_more_than_one(self.tok().span)),
         }
     }
 
@@ -811,7 +1201,7 @@ impl Parser {
 
     fn open_brace(&mut self) -> PResult<Span> {
         if self.at_p(Punct::LBrace) {
-            return Ok(self.advance().span);
+            return Ok(self.advance());
         }
         if self.at_nl() {
             let mut k = 0usize;
@@ -819,14 +1209,7 @@ impl Parser {
                 let t = self.peek(k);
                 match t.kind {
                     Kind::Nl { .. } => k = k.saturating_add(1),
-                    Kind::Punct(Punct::LBrace) => {
-                        return Err(Diagnostic::new(
-                            Code::E1011,
-                            t.span,
-                            "`{` must be on the same line as its header",
-                        )
-                        .help("move `{` to the end of the previous line"));
-                    }
+                    Kind::Punct(Punct::LBrace) => return Err(err_brace_on_next_line(t.span)),
                     _ => break,
                 }
             }
@@ -834,8 +1217,57 @@ impl Parser {
         Err(self.unexpected("`{`"))
     }
 
-    /// `block(X)` of section 4.1. `item` parses one X; it gets the doc
-    /// comment and trivia collected so far and may add to them.
+    /// The `{` of a block, and the line end after it for a multi-line one.
+    fn open_block(&mut self) -> PResult<Opened> {
+        let open = self.open_brace()?;
+        if self.at_p(Punct::RBrace) {
+            return Err(err_empty_block(open.to(self.tok().span)));
+        }
+        if !self.at_nl() && !self.at_eof() {
+            return Ok(Opened::OneLine);
+        }
+        let open_comment = match &self.tok().kind {
+            Kind::Nl { comment } => comment.clone(),
+            _ => None,
+        };
+        self.advance();
+        Ok(Opened::MultiLine {
+            open_line: open.line,
+            open_comment,
+        })
+    }
+
+    /// The `}` of a one-line block.
+    fn close_one_line(&mut self) -> PResult<()> {
+        if self.at_p(Punct::RBrace) {
+            self.advance();
+            return Ok(());
+        }
+        if self.at_nl() || self.at_eof() {
+            return Err(err_one_line_unclosed(self.tok()));
+        }
+        Err(err_more_than_one(self.tok().span))
+    }
+
+    /// In a multi-line block: the prefix of the next item, or the closing
+    /// `}` with the comments before it.
+    fn next_item(&mut self, open_line: u32, first: bool) -> PResult<Next> {
+        let lead = self.leading()?;
+        if self.at_p(Punct::RBrace) {
+            lead.check_end()?;
+            self.advance();
+            return Ok(Next::End(lead.comments));
+        }
+        if self.at_eof() {
+            lead.check_end()?;
+            return Err(err_unclosed_block(self.tok().span, open_line));
+        }
+        Ok(Next::Item(Box::new(lead.into_ctx(first))))
+    }
+
+    /// `block(X)` of section 4.1; one level of section 4.4. `item` parses
+    /// one X; it gets the doc comment and trivia collected so far and may
+    /// add to them.
     fn block<T>(
         &mut self,
         item: impl FnMut(&mut Self, &mut Ctx) -> PResult<T>,
@@ -850,24 +1282,15 @@ impl Parser {
         &mut self,
         mut item: impl FnMut(&mut Self, &mut Ctx) -> PResult<T>,
     ) -> PResult<(Vec<Item<T>>, BlockInfo)> {
-        let open = self.open_brace()?;
-        if self.at_p(Punct::RBrace) {
-            return Err(
-                Diagnostic::new(Code::E1010, open.to(self.tok().span), "empty block `{}`")
-                    .label("a block has at least one item, or is written over two lines")
-                    .help("put `}` on its own line, or remove the empty block"),
-            );
-        }
-        if !self.at_nl() && !self.at_eof() {
-            // One line, exactly one item, no prefix.
-            let mut ctx = Ctx::default();
-            self.frames.push(Vec::new());
-            let value = item(self, &mut ctx);
-            let inner = self.frames.pop().unwrap_or_default();
-            let value = value?;
-            ctx.trivia.comments.extend(inner);
-            if self.at_p(Punct::RBrace) {
-                self.advance();
+        let (open_line, open_comment) = match self.open_block()? {
+            Opened::OneLine => {
+                // One line, exactly one item, no prefix.
+                let mut ctx = Ctx::default();
+                self.frames.push(Vec::new());
+                let value = item(self, &mut ctx);
+                self.pop_frame(&mut ctx);
+                let value = value?;
+                self.close_one_line()?;
                 let info = BlockInfo {
                     multiline: false,
                     open_comment: None,
@@ -875,126 +1298,62 @@ impl Parser {
                 };
                 return Ok((vec![Item { value, ctx }], info));
             }
-            if self.at_nl() || self.at_eof() {
-                return Err(Diagnostic::new(
-                    Code::E1010,
-                    self.tok().span,
-                    format!("expected `}}`, found {}", self.tok().describe()),
-                )
-                .help("close the block on this line, or put the item on its own line"));
-            }
-            return Err(self.more_than_one());
-        }
-        let open_comment = match self.advance().kind {
-            Kind::Nl { comment, .. } => comment,
-            _ => None,
+            Opened::MultiLine {
+                open_line,
+                open_comment,
+            } => (open_line, open_comment),
         };
         let mut items: Vec<Item<T>> = Vec::new();
         loop {
-            let lead = self.leading()?;
-            if self.at_p(Punct::RBrace) {
-                lead.check_end()?;
-                self.advance();
-                let info = BlockInfo {
-                    multiline: true,
-                    open_comment,
-                    end_comments: lead.comments,
-                };
-                return Ok((items, info));
-            }
-            if self.at_eof() {
-                lead.check_end()?;
-                return Err(Diagnostic::new(
-                    Code::E1010,
-                    self.tok().span,
-                    "expected `}`, found end of file",
-                )
-                .label("the block is not closed")
-                .help(format!(
-                    "close the block opened at line {} with `}}`",
-                    open.line
-                )));
-            }
-            let mut ctx = lead.into_ctx(items.is_empty());
+            let mut ctx = match self.next_item(open_line, items.is_empty())? {
+                Next::Item(ctx) => *ctx,
+                Next::End(end_comments) => {
+                    let info = BlockInfo {
+                        multiline: true,
+                        open_comment,
+                        end_comments,
+                    };
+                    return Ok((items, info));
+                }
+            };
             self.frames.push(Vec::new());
             let value = item(self, &mut ctx);
-            let inner = self.frames.pop().unwrap_or_default();
+            self.pop_frame(&mut ctx);
             let value = value?;
-            ctx.trivia.comments.extend(inner);
             self.end_item(&mut ctx)?;
             items.push(Item { value, ctx });
         }
     }
 
-    fn not_a_declaration(&self, owner: &str, keywords: &[&str]) -> Diagnostic {
-        let list = keywords
-            .iter()
-            .map(|k| format!("`{k}`"))
-            .collect::<Vec<_>>()
-            .join(" or ");
-        let t = self.tok();
-        if let Kind::Ident(w) = &t.kind
-            && self.peek_p(1, Punct::Colon)
-        {
-            return Diagnostic::new(
-                Code::E1026,
-                t.span,
-                format!("unknown property `{w}` in `{owner}`"),
-            )
-            .help(format!("`{owner}` takes {list} declarations"));
-        }
-        self.unexpected(&list)
-    }
-
     /// The key of a property (`IDENT :`) or the keyword of a sub-block or
     /// declaration allowed by `rules`.
     fn prop_key(&mut self, rules: &'static Rules) -> PResult<(&'static str, Span)> {
-        let t = self.tok().clone();
-        let unknown = |word: &str| {
-            let mut help = format!("`{}` takes: {}", rules.owner, rules.order.join(", "));
-            if let Some(c) = closest(word, rules.order) {
-                help.push_str(&format!("; did you mean `{c}`?"));
-            }
-            Diagnostic::new(
-                Code::E1026,
-                t.span,
-                format!("unknown property `{word}` in `{}`", rules.owner),
-            )
-            .help(help)
-        };
-        match &t.kind {
+        let span = self.tok().span;
+        match &self.tok().kind {
             Kind::Ident(w) => {
                 let known = rules.order.iter().find(|k| *k == w).copied();
-                if self.peek_p(1, Punct::Colon) {
-                    let Some(key) = known else {
-                        return Err(unknown(w));
-                    };
-                    self.advance();
-                    self.advance();
-                    return Ok((key, t.span));
+                let colon = self.peek_p(1, Punct::Colon);
+                match (known, colon) {
+                    (Some(key), true) => {
+                        self.advance();
+                        self.advance();
+                        Ok((key, span))
+                    }
+                    (Some(key), false) => {
+                        self.advance();
+                        Err(err_colon_after(self.tok(), key))
+                    }
+                    (None, _) => Err(err_unknown_property(w, rules, span)),
                 }
-                if known.is_some() {
+            }
+            Kind::Keyword(k) => match rules.order.iter().find(|x| *x == k).copied() {
+                Some(key) => {
                     self.advance();
-                    return Err(self.unexpected(&format!("`:` after `{w}`")));
+                    Ok((key, span))
                 }
-                Err(unknown(w))
-            }
-            Kind::Keyword(k) => {
-                let Some(key) = rules.order.iter().find(|x| *x == k).copied() else {
-                    return Err(unknown(k));
-                };
-                self.advance();
-                Ok((key, t.span))
-            }
-            _ => Err(self.unexpected(&format!(
-                "one of {}",
-                rules
-                    .order
-                    .iter()
-                    .map(|k| format!("`{k}`"))
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            ))),
+                None => Err(err_unknown_property(k, rules, span)),
+            },
+            _ => Err(err_not_a_property(self.tok(), rules)),
         }
     }
 
@@ -1008,8 +1367,7 @@ impl Parser {
     ) -> PResult<(Props, BlockInfo)> {
         let mut check = KeyCheck::new(rules);
         let (items, info) = self.block(|p, ctx| {
-            let decl = matches!(p.tok().kind, Kind::Keyword("node" | "edge" | "step"));
-            if !decl {
+            if !matches!(p.keyword(), Some("node" | "edge" | "step")) {
                 p.no_doc(ctx)?;
             }
             let (key, span) = p.prop_key(rules)?;
@@ -1024,6 +1382,26 @@ impl Parser {
         Ok((out, info))
     }
 
+    /// A block of declarations introduced by one of `keywords`, whose block
+    /// trivia go to `ctx`.
+    fn decl_block<T>(
+        &mut self,
+        ctx: &mut Ctx,
+        owner: &str,
+        keywords: &[&str],
+        mut decl: impl FnMut(&mut Self, &mut Ctx) -> PResult<T>,
+    ) -> PResult<Vec<Item<T>>> {
+        let (items, info) = self.block(|p, ictx| {
+            if keywords.iter().any(|k| p.at_kw(k)) {
+                return decl(p, ictx);
+            }
+            let colon = p.peek_p(1, Punct::Colon);
+            Err(err_not_a_declaration(p.tok(), colon, owner, keywords))
+        })?;
+        ctx.absorb(&info);
+        Ok(items)
+    }
+
     // -- file and sections --------------------------------------------------
 
     fn program(&mut self) -> PResult<Program> {
@@ -1032,32 +1410,19 @@ impl Parser {
         lead.check_end()?;
         let header_comments = lead.comments;
         self.expect_kw("dsl")?;
-        let dsl = match self.tok().kind {
-            Kind::Int(v) => {
-                self.advance();
-                u64::try_from(v).unwrap_or(0)
-            }
-            _ => {
-                return Err(Diagnostic::new(
-                    Code::E1002,
-                    self.tok().span,
-                    "missing DSL version header",
-                )
-                .help("add `dsl 0` as the first line"));
-            }
+        let Kind::Int(version) = self.tok().kind else {
+            return Err(err_header_value(self.tok().span));
         };
-        let header_trailing_comment = match self.tok().kind.clone() {
-            Kind::Nl { comment, .. } => {
+        self.advance();
+        let dsl = u64::try_from(version).unwrap_or(0);
+        let header_trailing_comment = match &self.tok().kind {
+            Kind::Nl { comment } => {
+                let comment = comment.clone();
                 self.advance();
                 comment
             }
             Kind::Eof => None,
-            _ => {
-                return Err(
-                    Diagnostic::new(Code::E1035, self.tok().span, "code after `dsl 0`")
-                        .help("put each item on its own line"),
-                );
-            }
+            _ => return Err(err_after_header(self.tok().span)),
         };
         let mut program = Program {
             dsl,
@@ -1092,45 +1457,33 @@ impl Parser {
                 }
                 return Ok(program);
             }
-            let t = self.tok().clone();
-            let name = match &t.kind {
+            let span = self.tok().span;
+            let name = match &self.tok().kind {
                 Kind::Keyword(k) if SECTIONS.contains(k) => *k,
-                Kind::Keyword(w) => return Err(unknown_section(w, t.span)),
-                Kind::Ident(w) => return Err(unknown_section(w, t.span)),
+                Kind::Keyword(w) => return Err(unknown_section(w, span)),
+                Kind::Ident(w) => return Err(unknown_section(w, span)),
                 _ => return Err(self.unexpected("a section such as `game` or `players`")),
             };
             if seen.contains(&name) {
-                return Err(Diagnostic::new(
-                    Code::E1023,
-                    t.span,
-                    format!("duplicate section `{name}`"),
-                )
-                .help(format!("merge the two `{name}` sections into one")));
+                return Err(err_duplicate_section(name, span));
             }
             let index = |s: &str| SECTIONS.iter().position(|x| *x == s).unwrap_or(0);
             if let Some(later) = seen.iter().find(|s| index(s) > index(name)) {
-                return Err(Diagnostic::new(
-                    Code::E1022,
-                    t.span,
-                    format!("section `{name}` is out of order"),
-                )
-                .label(format!("`{name}` comes before `{later}`"))
-                .help(format!("move `{name}` above `{later}`")));
+                return Err(err_section_order(name, later, span));
             }
             seen.push(name);
             if name != "game"
-                && let Some(span) = lead.doc_span
+                && let Some(s) = lead.doc_span
             {
-                return Err(doc_error(span));
+                return Err(doc_error(s));
             }
             // Sections are always separated by one blank line, so
             // `blank_line_before` carries nothing for them (section 13.1).
             let mut ctx = lead.into_ctx(true);
             self.frames.push(Vec::new());
             let result = self.section(name, &mut ctx, &mut program);
-            let inner = self.frames.pop().unwrap_or_default();
+            self.pop_frame(&mut ctx);
             result?;
-            ctx.trivia.comments.extend(inner);
             self.end_item(&mut ctx)?;
             if let Some(game) = program.game.as_mut().filter(|_| name == "game") {
                 game.doc = ctx.doc.take();
@@ -1147,70 +1500,16 @@ impl Parser {
     }
 
     fn section(&mut self, name: &str, ctx: &mut Ctx, program: &mut Program) -> PResult<()> {
-        let start = self.advance().span;
+        let start = self.advance();
         match name {
-            "game" => {
-                let (game_name, name_span) = self.ident("the game's name")?;
-                let (items, info) =
-                    self.prop_block(&GAME, start.to(name_span), |p, key, _| match key {
-                        "title" => Ok(Prop::Str(p.string()?)),
-                        _ => Err(p.unexpected("`title`")),
-                    })?;
-                ctx.absorb(&info);
-                let mut title = String::new();
-                let mut property_trivia = BTreeMap::new();
-                for (key, prop, ictx) in items {
-                    if let Prop::Str(s) = prop {
-                        title = s;
-                    }
-                    put_trivia(&mut property_trivia, key, ictx);
-                }
-                program.game = Some(GameSection {
-                    name: game_name,
-                    title,
-                    doc: None,
-                    assume: Vec::new(),
-                    property_trivia,
-                    span: start.to(self.last),
-                });
-            }
+            "game" => program.game = Some(self.game_section(start, ctx)?),
             "params" => {
-                let items =
-                    self.decl_block_absorbed(ctx, "params", &["param"], |p, _| p.param_decl())?;
+                let items = self.decl_block(ctx, "params", &["param"], |p, _| p.param_decl())?;
                 program.params = decorated(items);
             }
-            "players" => {
-                let (items, info) = self.prop_block(&PLAYERS, start, |p, key, _| match key {
-                    "count" => {
-                        let min = p.int_lit()?;
-                        let max = if p.at_kw("to") {
-                            p.advance();
-                            p.int_lit()?
-                        } else {
-                            min
-                        };
-                        Ok(Prop::Count(min, max))
-                    }
-                    _ => Err(p.unexpected("`count`")),
-                })?;
-                ctx.absorb(&info);
-                let (mut min, mut max) = (0, 0);
-                let mut property_trivia = BTreeMap::new();
-                for (key, prop, ictx) in items {
-                    if let Prop::Count(a, b) = prop {
-                        (min, max) = (a, b);
-                    }
-                    put_trivia(&mut property_trivia, key, ictx);
-                }
-                program.players = Some(Players {
-                    min,
-                    max,
-                    property_trivia,
-                    span: start.to(self.last),
-                });
-            }
+            "players" => program.players = Some(self.players_section(start, ctx)?),
             "components" => {
-                let items = self.decl_block_absorbed(
+                let items = self.decl_block(
                     ctx,
                     "components",
                     &["enum", "token", "card", "counter"],
@@ -1219,15 +1518,14 @@ impl Parser {
                 program.components = decorated(items);
             }
             "board" => {
-                let items =
-                    self.decl_block_absorbed(ctx, "board", &["graph", "grid"], |p, ictx| {
-                        p.board_decl(ictx)
-                    })?;
+                let items = self.decl_block(ctx, "board", &["graph", "grid"], |p, ictx| {
+                    p.board_decl(ictx)
+                })?;
                 program.board = decorated(items);
             }
             "zones" => {
                 let items =
-                    self.decl_block_absorbed(ctx, "zones", &["zone"], |p, ictx| p.zone_decl(ictx))?;
+                    self.decl_block(ctx, "zones", &["zone"], |p, ictx| p.zone_decl(ictx))?;
                 program.zones = decorated(items);
             }
             "setup" => {
@@ -1237,57 +1535,89 @@ impl Parser {
             }
             "turn" => program.turn = Some(self.turn_section(start, ctx)?),
             "actions" => {
-                let items = self.decl_block_absorbed(ctx, "actions", &["action"], |p, ictx| {
-                    p.action_decl(ictx)
-                })?;
+                let items =
+                    self.decl_block(ctx, "actions", &["action"], |p, ictx| p.action_decl(ictx))?;
                 program.actions = decorated(items);
             }
             "triggers" => {
-                let items =
-                    self.decl_block_absorbed(ctx, "triggers", &["trigger"], |p, ictx| {
-                        p.trigger_decl(ictx)
-                    })?;
+                let items = self.decl_block(ctx, "triggers", &["trigger"], |p, ictx| {
+                    p.trigger_decl(ictx)
+                })?;
                 program.triggers = decorated(items);
             }
             "end" => {
-                let items = self.decl_block_absorbed(ctx, "end", &["condition"], |p, ictx| {
-                    p.condition_decl(ictx)
-                })?;
+                let items =
+                    self.decl_block(ctx, "end", &["condition"], |p, ictx| p.condition_decl(ictx))?;
                 program.end = decorated(items);
             }
             "scoring" => program.scoring = Some(self.scoring_section(start, ctx)?),
             "invariants" => {
                 let items =
-                    self.decl_block_absorbed(ctx, "invariants", &["invariant"], |p, _| {
-                        p.invariant_decl()
-                    })?;
+                    self.decl_block(ctx, "invariants", &["invariant"], |p, _| p.invariant_decl())?;
                 program.invariants = decorated(items);
             }
             _ => {
-                let items =
-                    self.decl_block_absorbed(ctx, "goals", &["goal"], |p, _| p.goal_decl())?;
+                let items = self.decl_block(ctx, "goals", &["goal"], |p, _| p.goal_decl())?;
                 program.goals = decorated(items);
             }
         }
         Ok(())
     }
 
-    /// [`Parser::decl_block`] whose block trivia go to `ctx`.
-    fn decl_block_absorbed<T>(
-        &mut self,
-        ctx: &mut Ctx,
-        owner: &str,
-        keywords: &[&str],
-        mut decl: impl FnMut(&mut Self, &mut Ctx) -> PResult<T>,
-    ) -> PResult<Vec<Item<T>>> {
-        let (items, info) = self.block(|p, ictx| {
-            if keywords.iter().any(|k| p.at_kw(k)) {
-                return decl(p, ictx);
-            }
-            Err(p.not_a_declaration(owner, keywords))
+    fn game_section(&mut self, start: Span, ctx: &mut Ctx) -> PResult<GameSection> {
+        let (game_name, name_span) = self.ident("the game's name")?;
+        let (items, info) = self.prop_block(&GAME, start.to(name_span), |p, key, _| match key {
+            "title" => Ok(Prop::Str(p.string()?)),
+            _ => Err(p.unexpected("`title`")),
         })?;
         ctx.absorb(&info);
-        Ok(items)
+        let mut title = String::new();
+        let mut property_trivia = BTreeMap::new();
+        for (key, prop, ictx) in items {
+            if let Prop::Str(s) = prop {
+                title = s;
+            }
+            put_trivia(&mut property_trivia, key, ictx);
+        }
+        Ok(GameSection {
+            name: game_name,
+            title,
+            doc: None,
+            assume: Vec::new(),
+            property_trivia,
+            span: self.node_span(start),
+        })
+    }
+
+    fn players_section(&mut self, start: Span, ctx: &mut Ctx) -> PResult<Players> {
+        let (items, info) = self.prop_block(&PLAYERS, start, |p, key, _| match key {
+            "count" => {
+                let min = p.int_lit()?;
+                let max = if p.at_kw("to") {
+                    p.advance();
+                    p.int_lit()?
+                } else {
+                    min
+                };
+                Ok(Prop::Count(min, max))
+            }
+            _ => Err(p.unexpected("`count`")),
+        })?;
+        ctx.absorb(&info);
+        let (mut min, mut max) = (0, 0);
+        let mut property_trivia = BTreeMap::new();
+        for (key, prop, ictx) in items {
+            if let Prop::Count(a, b) = prop {
+                (min, max) = (a, b);
+            }
+            put_trivia(&mut property_trivia, key, ictx);
+        }
+        Ok(Players {
+            min,
+            max,
+            property_trivia,
+            span: self.node_span(start),
+        })
     }
 
     fn turn_section(&mut self, start: Span, ctx: &mut Ctx) -> PResult<Turn> {
@@ -1317,7 +1647,7 @@ impl Parser {
             order,
             steps,
             property_trivia,
-            span: start.to(self.last),
+            span: self.node_span(start),
         })
     }
 
@@ -1347,7 +1677,7 @@ impl Parser {
             final_block,
             rank_by,
             property_trivia,
-            span: start.to(self.last),
+            span: self.node_span(start),
         })
     }
 
@@ -1373,28 +1703,25 @@ impl Parser {
             return Ok(Expr::Unary {
                 op: UnaryOp::Neg,
                 operand: Box::new(inner),
-                span: start.to(self.last),
+                span: self.node_span(start),
             });
         }
         self.int_expr()
     }
 
     fn int_expr(&mut self) -> PResult<Expr> {
-        let t = self.tok().clone();
-        match t.kind {
-            Kind::Int(value) => {
-                self.advance();
-                Ok(Expr::Int {
-                    value,
-                    span: t.span,
-                })
-            }
-            _ => Err(self.unexpected("an integer")),
+        if let Kind::Int(value) = self.tok().kind {
+            let span = self.advance();
+            return Ok(Expr::Int {
+                value,
+                span: NodeSpan(span),
+            });
         }
+        Err(self.unexpected("an integer"))
     }
 
     fn param_decl(&mut self) -> PResult<Param> {
-        let start = self.advance().span;
+        let start = self.advance();
         let (name, _) = self.ident("the param's name")?;
         self.expect_p(Punct::Colon)?;
         let tstart = self.tok().span;
@@ -1406,20 +1733,23 @@ impl Parser {
             Type::IntType {
                 min: Box::new(min),
                 max: Box::new(max),
-                span: tstart.to(self.last),
+                span: self.node_span(tstart),
             }
         } else if self.at_kw("bool") {
             self.advance();
-            Type::BoolType { span: tstart }
+            Type::BoolType {
+                span: NodeSpan(tstart),
+            }
         } else {
             return Err(self.unexpected("`int` or `bool`"));
         };
         self.expect_p(Punct::Assign)?;
         let default = if self.at_kw("true") || self.at_kw("false") {
-            let t = self.advance();
+            let value = self.at_kw("true");
+            let span = self.advance();
             Expr::Bool {
-                value: t.text == "true",
-                span: t.span,
+                value,
+                span: NodeSpan(span),
             }
         } else {
             self.signed_int()?
@@ -1430,7 +1760,7 @@ impl Parser {
             default,
             doc: None,
             trivia: Trivia::default(),
-            span: start.to(self.last),
+            span: self.node_span(start),
         })
     }
 
@@ -1478,15 +1808,20 @@ impl Parser {
             return Ok(Type::IntType {
                 min: Box::new(min),
                 max: Box::new(max),
-                span: start.to(self.last),
+                span: self.node_span(start),
             });
         }
         if self.at_kw("bool") {
             self.advance();
-            return Ok(Type::BoolType { span: start });
+            return Ok(Type::BoolType {
+                span: NodeSpan(start),
+            });
         }
         let (name, span) = self.ident("a type")?;
-        Ok(Type::NamedType { name, span })
+        Ok(Type::NamedType {
+            name,
+            span: NodeSpan(span),
+        })
     }
 
     /// The fields after `(`, up to and including `)`.
@@ -1499,7 +1834,7 @@ impl Parser {
             out.push(Field {
                 name,
                 ty,
-                span: start.to(self.last),
+                span: self.node_span(start),
             });
             if !self.at_p(Punct::Comma) {
                 break;
@@ -1536,18 +1871,15 @@ impl Parser {
             }
             put_trivia(&mut property_trivia, key, ictx);
         }
-        let start = start.ok_or_else(|| {
-            Diagnostic::new(Code::E1027, header, "missing required property `start`")
-                .help(missing_help("start"))
-        })?;
+        let start = start.ok_or_else(|| err_missing("start", rules.owner, header))?;
         Ok((copies, start, info.end_comments, property_trivia))
     }
 
     fn component_decl(&mut self, ctx: &mut Ctx) -> PResult<Component> {
-        let t = self.advance();
-        let start = t.span;
-        match t.text.as_str() {
-            "enum" => {
+        let kw = self.keyword();
+        let start = self.advance();
+        match kw {
+            Some("enum") => {
                 let (name, _, _) = self.decl_head(false)?;
                 let values = self.name_list()?;
                 Ok(Component::Enum(EnumDecl {
@@ -1555,10 +1887,10 @@ impl Parser {
                     values,
                     doc: None,
                     trivia: Trivia::default(),
-                    span: start.to(self.last),
+                    span: self.node_span(start),
                 }))
             }
-            "token" => {
+            Some("token") => {
                 let (name, _, name_span) = self.decl_head(false)?;
                 let (copies, zone, end_comments, property_trivia) =
                     self.component_props(&TOKEN, start.to(name_span), ctx)?;
@@ -1570,10 +1902,10 @@ impl Parser {
                     trivia: Trivia::default(),
                     end_comments,
                     property_trivia,
-                    span: start.to(self.last),
+                    span: self.node_span(start),
                 }))
             }
-            "card" => {
+            Some("card") => {
                 let (name, _, name_span) = self.decl_head(false)?;
                 self.expect_p(Punct::LParen)?;
                 let fields = self.fields()?;
@@ -1588,7 +1920,7 @@ impl Parser {
                     trivia: Trivia::default(),
                     end_comments,
                     property_trivia,
-                    span: start.to(self.last),
+                    span: self.node_span(start),
                 }))
             }
             _ => {
@@ -1608,48 +1940,19 @@ impl Parser {
                     default,
                     doc: None,
                     trivia: Trivia::default(),
-                    span: start.to(self.last),
+                    span: self.node_span(start),
                 }))
             }
         }
     }
 
     fn board_decl(&mut self, ctx: &mut Ctx) -> PResult<Board> {
-        let t = self.advance();
-        let start = t.span;
+        let graph = self.at_kw("graph");
+        let start = self.advance();
         let (name, _, name_span) = self.decl_head(false)?;
         let header = start.to(name_span);
-        if t.text == "graph" {
-            let (items, info) = self.prop_block(&GRAPH, header, |p, key, ictx| match key {
-                "node" => Ok(Prop::Node(p.node_decl()?)),
-                "edge" => Ok(Prop::Edge(p.edge_decl(ictx)?)),
-                _ => Err(p.unexpected("`node` or `edge`")),
-            })?;
-            ctx.absorb(&info);
-            let mut nodes = Vec::new();
-            let mut edges = Vec::new();
-            for (_, prop, ictx) in items {
-                match prop {
-                    Prop::Node(mut n) => {
-                        n.decorate(ictx);
-                        nodes.push(n);
-                    }
-                    Prop::Edge(mut e) => {
-                        e.decorate(ictx);
-                        edges.push(e);
-                    }
-                    _ => {}
-                }
-            }
-            return Ok(Board::Graph(GraphDecl {
-                name,
-                nodes,
-                edges,
-                doc: None,
-                trivia: Trivia::default(),
-                end_comments: info.end_comments,
-                span: start.to(self.last),
-            }));
+        if graph {
+            return self.graph_decl(name, start, header, ctx);
         }
         let (items, info) = self.prop_block(&GRID, header, |p, key, _| match key {
             "cell" => Ok(Prop::Name(p.ident("a cell type name")?.0)),
@@ -1670,24 +1973,55 @@ impl Parser {
             }
             put_trivia(&mut property_trivia, key, ictx);
         }
-        let missing = |key: &str| {
-            Diagnostic::new(
-                Code::E1027,
-                header,
-                format!("missing required property `{key}` in `grid`"),
-            )
-            .help(missing_help(key))
-        };
         Ok(Board::Grid(GridDecl {
             name,
             cell,
-            width: width.ok_or_else(|| missing("width"))?,
-            height: height.ok_or_else(|| missing("height"))?,
+            width: width.ok_or_else(|| err_missing("width", "grid", header))?,
+            height: height.ok_or_else(|| err_missing("height", "grid", header))?,
             doc: None,
             trivia: Trivia::default(),
             end_comments: info.end_comments,
             property_trivia,
-            span: start.to(self.last),
+            span: self.node_span(start),
+        }))
+    }
+
+    fn graph_decl(
+        &mut self,
+        name: String,
+        start: Span,
+        header: Span,
+        ctx: &mut Ctx,
+    ) -> PResult<Board> {
+        let (items, info) = self.prop_block(&GRAPH, header, |p, key, ictx| match key {
+            "node" => Ok(Prop::Node(p.node_decl()?)),
+            "edge" => Ok(Prop::Edge(p.edge_decl(ictx)?)),
+            _ => Err(p.unexpected("`node` or `edge`")),
+        })?;
+        ctx.absorb(&info);
+        let mut nodes = Vec::new();
+        let mut edges = Vec::new();
+        for (_, prop, ictx) in items {
+            match prop {
+                Prop::Node(mut n) => {
+                    n.decorate(ictx);
+                    nodes.push(n);
+                }
+                Prop::Edge(mut e) => {
+                    e.decorate(ictx);
+                    edges.push(e);
+                }
+                _ => {}
+            }
+        }
+        Ok(Board::Graph(GraphDecl {
+            name,
+            nodes,
+            edges,
+            doc: None,
+            trivia: Trivia::default(),
+            end_comments: info.end_comments,
+            span: self.node_span(start),
         }))
     }
 
@@ -1700,7 +2034,7 @@ impl Parser {
             values,
             doc: None,
             trivia: Trivia::default(),
-            span: start.to(self.last),
+            span: self.node_span(start),
         })
     }
 
@@ -1719,7 +2053,7 @@ impl Parser {
                 b,
                 doc: None,
                 trivia: Trivia::default(),
-                span: estart.to(p.last),
+                span: p.node_span(estart),
             })
         })?;
         ctx.absorb(&info);
@@ -1729,18 +2063,20 @@ impl Parser {
             doc: None,
             trivia: Trivia::default(),
             end_comments: info.end_comments,
-            span: start.to(self.last),
+            span: self.node_span(start),
         })
     }
 
     fn zone_decl(&mut self, ctx: &mut Ctx) -> PResult<Zone> {
-        let start = self.advance().span;
+        let start = self.advance();
         let (name, per, name_span) = self.decl_head(true)?;
         let (items, info) = self.prop_block(&ZONE, start.to(name_span), |p, key, _| match key {
             "visibility" => Ok(Prop::Name(p.ident("`public`, `owner` or `hidden`")?.0)),
             "ordered" => {
                 if p.at_kw("true") || p.at_kw("false") {
-                    Ok(Prop::Bool(p.advance().text == "true"))
+                    let value = p.at_kw("true");
+                    p.advance();
+                    Ok(Prop::Bool(value))
                 } else {
                     Err(p.unexpected("`true` or `false`"))
                 }
@@ -1768,7 +2104,7 @@ impl Parser {
             trivia: Trivia::default(),
             end_comments: info.end_comments,
             property_trivia,
-            span: start.to(self.last),
+            span: self.node_span(start),
         })
     }
 
@@ -1795,46 +2131,24 @@ impl Parser {
             trivia: Trivia::default(),
             end_comments: info.end_comments,
             property_trivia,
-            span: start.to(self.last),
+            span: self.node_span(start),
         })
     }
 
     fn action_decl(&mut self, ctx: &mut Ctx) -> PResult<Action> {
-        let start = self.advance().span;
+        let start = self.advance();
         let (name, _, name_span) = self.decl_head(false)?;
         let mut params = Vec::new();
         if self.at_p(Punct::LParen) {
             if self.peek_p(1, Punct::RParen) {
-                let open = self.tok().span;
-                let close = self.peek(1).span;
-                return Err(Diagnostic::new(
-                    Code::E1034,
-                    open.to(close),
-                    "empty parentheses after an action name",
-                )
-                .help("remove `()`"));
+                return Err(err_empty_parens(self.tok().span.to(self.peek(1).span)));
             }
             self.advance();
             params = self.fields()?;
         }
         let (items, info) =
             self.prop_block(&ACTION, start.to(name_span), |p, key, ictx| match key {
-                "require" => {
-                    let (items, info) = p.block(|p, rctx| {
-                        p.no_doc(rctx)?;
-                        p.expr()
-                    })?;
-                    ictx.absorb(&info);
-                    Ok(Prop::Require(
-                        items
-                            .into_iter()
-                            .map(|it| Require {
-                                expr: it.value,
-                                trivia: it.ctx.trivia,
-                            })
-                            .collect(),
-                    ))
-                }
+                "require" => Ok(Prop::Require(p.require_block(ictx)?)),
                 "cost" | "effect" => {
                     let (body, info) = p.stmt_block()?;
                     ictx.absorb(&info);
@@ -1866,27 +2180,31 @@ impl Parser {
             trivia: Trivia::default(),
             end_comments: info.end_comments,
             property_trivia,
-            span: start.to(self.last),
+            span: self.node_span(start),
         })
     }
 
+    fn require_block(&mut self, ctx: &mut Ctx) -> PResult<Vec<Require>> {
+        let (items, info) = self.block(|p, rctx| {
+            p.no_doc(rctx)?;
+            p.expr()
+        })?;
+        ctx.absorb(&info);
+        Ok(items
+            .into_iter()
+            .map(|it| Require {
+                expr: it.value,
+                trivia: it.ctx.trivia,
+            })
+            .collect())
+    }
+
     fn trigger_decl(&mut self, ctx: &mut Ctx) -> PResult<Trigger> {
-        let start = self.advance().span;
+        let start = self.advance();
         let (name, per, name_span) = self.decl_head(true)?;
         let header = start.to(name_span);
         let (items, info) = self.prop_block(&TRIGGER, header, |p, key, ictx| match key {
-            "on" => {
-                let estart = p.tok().span;
-                let (event, _) = p.ident("an event such as `emptied`")?;
-                p.expect_p(Punct::LParen)?;
-                let zone = p.zone_ref()?;
-                p.expect_p(Punct::RParen)?;
-                Ok(Prop::Event(Event {
-                    event,
-                    zone,
-                    span: estart.to(p.last),
-                }))
-            }
+            "on" => Ok(Prop::Event(p.event()?)),
             "when" => Ok(Prop::Expr(p.expr()?)),
             "effect" => {
                 let (body, info) = p.stmt_block()?;
@@ -1909,51 +2227,40 @@ impl Parser {
             }
             put_trivia(&mut property_trivia, key, ictx);
         }
-        let missing = |key: &str| {
-            Diagnostic::new(
-                Code::E1027,
-                header,
-                format!("missing required property `{key}` in `trigger`"),
-            )
-            .help(missing_help(key))
-        };
         Ok(Trigger {
             name,
             per,
-            on: on.ok_or_else(|| missing("on"))?,
+            on: on.ok_or_else(|| err_missing("on", "trigger", header))?,
             when,
-            effect: effect.ok_or_else(|| missing("effect"))?,
+            effect: effect.ok_or_else(|| err_missing("effect", "trigger", header))?,
             doc: None,
             trivia: Trivia::default(),
             end_comments: info.end_comments,
             property_trivia,
-            span: start.to(self.last),
+            span: self.node_span(start),
+        })
+    }
+
+    fn event(&mut self) -> PResult<Event> {
+        let start = self.tok().span;
+        let (event, _) = self.ident("an event such as `emptied`")?;
+        self.expect_p(Punct::LParen)?;
+        let zone = self.zone_ref()?;
+        self.expect_p(Punct::RParen)?;
+        Ok(Event {
+            event,
+            zone,
+            span: self.node_span(start),
         })
     }
 
     fn condition_decl(&mut self, ctx: &mut Ctx) -> PResult<Condition> {
-        let start = self.advance().span;
+        let start = self.advance();
         let (name, per, name_span) = self.decl_head(true)?;
         let header = start.to(name_span);
         let (items, info) = self.prop_block(&CONDITION, header, |p, key, _| match key {
             "when" => Ok(Prop::Expr(p.expr()?)),
-            "outcome" => {
-                let ostart = p.tok().span;
-                let (kind, _) = p.ident("`win`, `lose`, `draw` or `by_score`")?;
-                let player = if p.at_p(Punct::LParen) {
-                    p.advance();
-                    let e = p.expr()?;
-                    p.expect_p(Punct::RParen)?;
-                    Some(e)
-                } else {
-                    None
-                };
-                Ok(Prop::Outcome(Outcome {
-                    kind,
-                    player,
-                    span: ostart.to(p.last),
-                }))
-            }
+            "outcome" => Ok(Prop::Outcome(p.outcome()?)),
             _ => Err(p.unexpected("`when` or `outcome`")),
         })?;
         ctx.absorb(&info);
@@ -1968,29 +2275,39 @@ impl Parser {
             }
             put_trivia(&mut property_trivia, key, ictx);
         }
-        let missing = |key: &str| {
-            Diagnostic::new(
-                Code::E1027,
-                header,
-                format!("missing required property `{key}` in `condition`"),
-            )
-            .help(missing_help(key))
-        };
         Ok(Condition {
             name,
             per,
-            when: when.ok_or_else(|| missing("when"))?,
-            outcome: outcome.ok_or_else(|| missing("outcome"))?,
+            when: when.ok_or_else(|| err_missing("when", "condition", header))?,
+            outcome: outcome.ok_or_else(|| err_missing("outcome", "condition", header))?,
             doc: None,
             trivia: Trivia::default(),
             end_comments: info.end_comments,
             property_trivia,
-            span: start.to(self.last),
+            span: self.node_span(start),
+        })
+    }
+
+    fn outcome(&mut self) -> PResult<Outcome> {
+        let start = self.tok().span;
+        let (kind, _) = self.ident("`win`, `lose`, `draw` or `by_score`")?;
+        let player = if self.at_p(Punct::LParen) {
+            self.advance();
+            let e = self.expr()?;
+            self.expect_p(Punct::RParen)?;
+            Some(e)
+        } else {
+            None
+        };
+        Ok(Outcome {
+            kind,
+            player,
+            span: self.node_span(start),
         })
     }
 
     fn invariant_decl(&mut self) -> PResult<Invariant> {
-        let start = self.advance().span;
+        let start = self.advance();
         let (name, _) = self.ident("the invariant's name")?;
         self.expect_p(Punct::Colon)?;
         let expr = self.expr()?;
@@ -1999,14 +2316,14 @@ impl Parser {
             expr,
             doc: None,
             trivia: Trivia::default(),
-            span: start.to(self.last),
+            span: self.node_span(start),
         })
     }
 
     // -- goals (section 4.5) ------------------------------------------------
 
     fn goal_decl(&mut self) -> PResult<Goal> {
-        let start = self.advance().span;
+        let start = self.advance();
         let (name, _) = self.ident("the goal's name")?;
         self.expect_p(Punct::Colon)?;
         let mstart = self.tok().span;
@@ -2026,7 +2343,7 @@ impl Parser {
         let metric = Metric {
             name: mname,
             args,
-            span: mstart.to(self.last),
+            span: self.node_span(mstart),
         };
         let (op, value, min, max) = if self.at_kw("in") {
             self.advance();
@@ -2042,7 +2359,9 @@ impl Parser {
                 Kind::Punct(Punct::Le) => GoalOp::Le,
                 Kind::Punct(Punct::Gt) => GoalOp::Gt,
                 Kind::Punct(Punct::Ge) => GoalOp::Ge,
-                Kind::Punct(Punct::Assign) => return Err(self.assign_in_condition()),
+                Kind::Punct(Punct::Assign) => {
+                    return Err(err_assign_in_condition(self.tok().span));
+                }
                 _ => return Err(self.unexpected("a comparison or `in`")),
             };
             self.advance();
@@ -2057,23 +2376,25 @@ impl Parser {
             max,
             doc: None,
             trivia: Trivia::default(),
-            span: start.to(self.last),
+            span: self.node_span(start),
         })
     }
 
     fn metric_arg(&mut self) -> PResult<MetricArg> {
         let start = self.tok().span;
-        if let Kind::Ident(name) = self.tok().kind.clone() {
+        if let Kind::Ident(name) = &self.tok().kind {
+            let name = name.clone();
             self.advance();
             if !self.at_p(Punct::Colon) {
                 return Ok(MetricArg {
                     name: None,
                     value: Some(MetricValue::Name(name)),
-                    span: start,
+                    span: NodeSpan(start),
                 });
             }
             self.advance();
-            let value = if let Kind::Ident(v) = self.tok().kind.clone() {
+            let value = if let Kind::Ident(v) = &self.tok().kind {
+                let v = v.clone();
                 self.advance();
                 MetricValue::Name(v)
             } else {
@@ -2082,14 +2403,14 @@ impl Parser {
             return Ok(MetricArg {
                 name: Some(name),
                 value: Some(value),
-                span: start.to(self.last),
+                span: self.node_span(start),
             });
         }
         let value = self.goal_value()?;
         Ok(MetricArg {
             name: None,
             value: Some(MetricValue::Value(value)),
-            span: start.to(self.last),
+            span: self.node_span(start),
         })
     }
 
@@ -2115,7 +2436,7 @@ impl Parser {
         Ok(GoalValue {
             value,
             unit,
-            span: start.to(self.last),
+            span: self.node_span(start),
         })
     }
 
@@ -2142,7 +2463,7 @@ impl Parser {
         Ok(ZoneRef {
             zone,
             key,
-            span: start.to(self.last),
+            span: self.node_span(start),
         })
     }
 
@@ -2172,7 +2493,7 @@ impl Parser {
             Kind::Keyword("else") => Err(else_error(start)),
             Kind::Keyword("roll") => Err(roll_error(start)),
             // `end = 3`: a keyword where a counter name belongs.
-            Kind::Keyword(_) if assignment_follows => Err(self.keyword_as_name()),
+            Kind::Keyword(k) if assignment_follows => Err(err_keyword_as_name(k, start)),
             Kind::Keyword(_) => Err(self.unexpected("a statement")),
             Kind::Ident(w)
                 if matches!(w.as_str(), "elif" | "elsif" | "elseif") && !assignment_follows =>
@@ -2182,17 +2503,6 @@ impl Parser {
             Kind::Ident(_) => self.assign(),
             _ => Err(self.unexpected("a statement")),
         }
-    }
-
-    fn keyword_as_name(&self) -> Diagnostic {
-        let t = self.tok();
-        Diagnostic::new(
-            Code::E1018,
-            t.span,
-            format!("keyword `{}` used as a name", t.text),
-        )
-        .label("this word is reserved")
-        .help(format!("pick another name, for example `{}_zone`", t.text))
     }
 
     fn move_stmt(&mut self, start: Span) -> PResult<Stmt> {
@@ -2213,7 +2523,7 @@ impl Parser {
             to,
             bottom,
             trivia: Trivia::default(),
-            span: start.to(self.last),
+            span: self.node_span(start),
         }))
     }
 
@@ -2229,7 +2539,7 @@ impl Parser {
             from,
             to,
             trivia: Trivia::default(),
-            span: start.to(self.last),
+            span: self.node_span(start),
         }))
     }
 
@@ -2239,7 +2549,7 @@ impl Parser {
         Ok(Stmt::Shuffle(Shuffle {
             zone,
             trivia: Trivia::default(),
-            span: start.to(self.last),
+            span: self.node_span(start),
         }))
     }
 
@@ -2257,7 +2567,7 @@ impl Parser {
                 min,
                 max,
                 trivia: Trivia::default(),
-                span: start.to(self.last),
+                span: self.node_span(start),
             }));
         }
         let value = self.expr()?;
@@ -2265,7 +2575,7 @@ impl Parser {
             name,
             value,
             trivia: Trivia::default(),
-            span: start.to(self.last),
+            span: self.node_span(start),
         }))
     }
 
@@ -2282,7 +2592,7 @@ impl Parser {
             body,
             trivia: Trivia::default(),
             end_comments: info.end_comments,
-            span: start.to(self.last),
+            span: self.node_span(start),
         }))
     }
 
@@ -2299,7 +2609,7 @@ impl Parser {
         let target = Target {
             name,
             key,
-            span: start.to(self.last),
+            span: self.node_span(start),
         };
         let op = match self.tok().kind {
             Kind::Punct(Punct::Assign) => AssignOp::Set,
@@ -2314,35 +2624,24 @@ impl Parser {
             op,
             value,
             trivia: Trivia::default(),
-            span: start.to(self.last),
+            span: self.node_span(start),
         }))
     }
 
     fn if_stmt(&mut self, ctx: &mut Ctx) -> PResult<Stmt> {
-        let start = self.advance().span;
-        let cond = self.expr()?;
-        let (body, info) = self.stmt_block()?;
+        let start = self.advance();
+        let first = self.if_branch(start)?;
+        let (first, info) = first;
         ctx.absorb(&info);
-        let mut branches = vec![IfBranch {
-            cond,
-            body,
-            end_comments: info.end_comments,
-            span: start.to(self.last),
-        }];
+        let mut branches = vec![first];
         let mut else_branch = None;
         while self.at_kw("else") {
-            let bstart = self.advance().span;
+            let bstart = self.advance();
             if self.at_kw("if") {
                 self.advance();
-                let cond = self.expr()?;
-                let (body, info) = self.stmt_block()?;
+                let (branch, info) = self.if_branch(bstart)?;
                 ctx.absorb_more(&info);
-                branches.push(IfBranch {
-                    cond,
-                    body,
-                    end_comments: info.end_comments,
-                    span: bstart.to(self.last),
-                });
+                branches.push(branch);
                 continue;
             }
             let (body, info) = self.stmt_block()?;
@@ -2350,15 +2649,41 @@ impl Parser {
             else_branch = Some(ElseBranch {
                 body,
                 end_comments: info.end_comments,
-                span: bstart.to(self.last),
+                span: self.node_span(bstart),
             });
             break;
         }
-        let t = self.tok().clone();
-        if let Kind::Ident(w) = &t.kind
+        self.check_after_if()?;
+        Ok(Stmt::If(If {
+            branches,
+            else_branch,
+            trivia: Trivia::default(),
+            span: self.node_span(start),
+        }))
+    }
+
+    /// The condition and block of `if` or `else if`.
+    fn if_branch(&mut self, start: Span) -> PResult<(IfBranch, BlockInfo)> {
+        let cond = self.expr()?;
+        let (body, info) = self.stmt_block()?;
+        let end_comments = info.end_comments.clone();
+        Ok((
+            IfBranch {
+                cond,
+                body,
+                end_comments,
+                span: self.node_span(start),
+            },
+            info,
+        ))
+    }
+
+    /// `elif` after an `if`, or `else` on the next line: `E1015`.
+    fn check_after_if(&self) -> PResult<()> {
+        if let Kind::Ident(w) = &self.tok().kind
             && matches!(w.as_str(), "elif" | "elsif" | "elseif")
         {
-            return Err(elif_error(w, t.span));
+            return Err(elif_error(w, self.tok().span));
         }
         if self.at_nl() {
             let mut k = 0usize;
@@ -2370,56 +2695,28 @@ impl Parser {
                 return Err(else_error(next.span));
             }
         }
-        Ok(Stmt::If(If {
-            branches,
-            else_branch,
-            trivia: Trivia::default(),
-            span: start.to(self.last),
-        }))
+        Ok(())
     }
 
     // -- expressions (section 4.4) ------------------------------------------
 
-    fn assign_in_condition(&self) -> Diagnostic {
-        Diagnostic::new(
-            Code::E1012,
-            self.tok().span,
-            "expected `==` in a condition, found `=`",
-        )
-        .label("`=` changes state; conditions compare")
-        .help("replace `=` with `==`")
-    }
-
+    /// An expression. Its own nesting counts levels, the expression itself
+    /// does not (section 4.4).
     fn expr(&mut self) -> PResult<Expr> {
-        self.enter()?;
-        let result = self.expr_inner();
-        self.leave();
-        result
-    }
-
-    fn expr_inner(&mut self) -> PResult<Expr> {
         let start = self.tok().span;
         let base = self.depth;
         let mut node = self.not_expr()?;
         let mut kind: Option<BinaryOp> = None;
         loop {
-            let op = if self.at_kw("and") {
-                BinaryOp::And
-            } else if self.at_kw("or") {
-                BinaryOp::Or
-            } else {
-                break;
+            let op = match self.keyword() {
+                Some("and") => BinaryOp::And,
+                Some("or") => BinaryOp::Or,
+                _ => break,
             };
             if let Some(first) = kind
                 && first != op
             {
-                return Err(Diagnostic::new(
-                    Code::E1016,
-                    self.tok().span,
-                    "`and` and `or` mixed without parentheses",
-                )
-                .label(format!("`{}` after `{}`", op.as_str(), first.as_str()))
-                .help("add parentheses: `(a and b) or c`"));
+                return Err(err_mixed_and_or(op, first, self.tok().span));
             }
             kind = Some(op);
             // Each operator of a chain makes the AST one level deeper.
@@ -2430,27 +2727,26 @@ impl Parser {
                 op,
                 left: Box::new(node),
                 right: Box::new(right),
-                span: start.to(self.last),
+                span: self.node_span(start),
             };
         }
         self.depth = base;
         if self.at_p(Punct::Assign) {
-            return Err(self.assign_in_condition());
+            return Err(err_assign_in_condition(self.tok().span));
         }
         Ok(node)
     }
 
     fn not_expr(&mut self) -> PResult<Expr> {
         if self.at_kw("not") {
-            let start = self.advance().span;
+            let start = self.advance();
             self.enter()?;
             let operand = self.not_expr();
             self.leave();
-            let operand = operand?;
             return Ok(Expr::Unary {
                 op: UnaryOp::Not,
-                operand: Box::new(operand),
-                span: start.to(self.last),
+                operand: Box::new(operand?),
+                span: self.node_span(start),
             });
         }
         self.cmp_expr()
@@ -2472,42 +2768,48 @@ impl Parser {
         let start = self.tok().span;
         let left = self.arith()?;
         let node = if let Some(op) = self.cmp_op() {
+            self.enter()?;
             self.advance();
-            let right = self.arith()?;
+            let right = self.arith();
+            self.leave();
             Expr::Binary {
                 op,
                 left: Box::new(left),
-                right: Box::new(right),
-                span: start.to(self.last),
+                right: Box::new(right?),
+                span: self.node_span(start),
             }
         } else if self.at_kw("in") {
-            self.advance();
-            let min = self.arith()?;
-            self.expect_kw("to")?;
-            let max = self.arith()?;
-            Expr::InRange {
-                value: Box::new(left),
-                min: Box::new(min),
-                max: Box::new(max),
-                span: start.to(self.last),
-            }
+            self.enter()?;
+            let range = self.in_range(left, start);
+            self.leave();
+            range?
         } else {
             if self.at_p(Punct::Assign) {
-                return Err(self.assign_in_condition());
+                return Err(err_assign_in_condition(self.tok().span));
             }
             return Ok(left);
         };
         if self.cmp_op().is_some() || self.at_kw("in") {
-            return Err(
-                Diagnostic::new(Code::E1017, self.tok().span, "chained comparison")
-                    .label("a comparison cannot be compared again")
-                    .help("split it with `and`: `a < b and b < c`"),
-            );
+            return Err(err_chained(self.tok().span));
         }
         if self.at_p(Punct::Assign) {
-            return Err(self.assign_in_condition());
+            return Err(err_assign_in_condition(self.tok().span));
         }
         Ok(node)
+    }
+
+    /// `in min to max` after the tested value.
+    fn in_range(&mut self, value: Expr, start: Span) -> PResult<Expr> {
+        self.advance();
+        let min = self.arith()?;
+        self.expect_kw("to")?;
+        let max = self.arith()?;
+        Ok(Expr::InRange {
+            value: Box::new(value),
+            min: Box::new(min),
+            max: Box::new(max),
+            span: self.node_span(start),
+        })
     }
 
     fn set_expr(&mut self) -> PResult<Expr> {
@@ -2519,7 +2821,7 @@ impl Parser {
             return Ok(Expr::Range {
                 min: Box::new(min),
                 max: Box::new(max),
-                span: start.to(self.last),
+                span: self.node_span(start),
             });
         }
         Ok(min)
@@ -2542,7 +2844,7 @@ impl Parser {
                 op,
                 left: Box::new(node),
                 right: Box::new(right),
-                span: start.to(self.last),
+                span: self.node_span(start),
             };
         }
         self.depth = base;
@@ -2567,7 +2869,7 @@ impl Parser {
                 op,
                 left: Box::new(node),
                 right: Box::new(right),
-                span: start.to(self.last),
+                span: self.node_span(start),
             };
         }
         self.depth = base;
@@ -2581,11 +2883,10 @@ impl Parser {
             self.enter()?;
             let operand = self.unary();
             self.leave();
-            let operand = operand?;
             return Ok(Expr::Unary {
                 op: UnaryOp::Neg,
-                operand: Box::new(operand),
-                span: start.to(self.last),
+                operand: Box::new(operand?),
+                span: self.node_span(start),
             });
         }
         let base = self.depth;
@@ -2597,7 +2898,7 @@ impl Parser {
             node = Expr::Attr {
                 object: Box::new(node),
                 attr,
-                span: start.to(self.last),
+                span: self.node_span(start),
             };
         }
         self.depth = base;
@@ -2605,68 +2906,78 @@ impl Parser {
     }
 
     fn primary(&mut self) -> PResult<Expr> {
-        let t = self.tok().clone();
-        match &t.kind {
+        let span = self.tok().span;
+        match &self.tok().kind {
             Kind::Int(value) => {
+                let value = *value;
                 self.advance();
                 Ok(Expr::Int {
-                    value: *value,
-                    span: t.span,
+                    value,
+                    span: NodeSpan(span),
                 })
             }
-            Kind::Str(_) => Err(
-                Diagnostic::new(Code::E1036, t.span, "text in an expression")
-                    .label("logic uses enums, never text")
-                    .help("use an enum value"),
-            ),
-            Kind::Keyword("true" | "false") => {
+            Kind::Str(_) => Err(err_string_in_expr(span)),
+            Kind::Keyword(k @ ("true" | "false")) => {
+                let value = *k == "true";
                 self.advance();
                 Ok(Expr::Bool {
-                    value: t.text == "true",
-                    span: t.span,
+                    value,
+                    span: NodeSpan(span),
                 })
             }
             Kind::Keyword("players") => {
                 self.advance();
                 Ok(Expr::Name {
                     name: "players".to_owned(),
-                    span: t.span,
+                    span: NodeSpan(span),
                 })
             }
             Kind::Keyword("all") if self.peek_p(1, Punct::LParen) => {
                 self.advance();
-                self.call_rest("all".to_owned(), t.span)
+                self.call("all".to_owned(), span)
             }
-            Kind::Keyword("roll") => Err(roll_error(t.span)),
-            Kind::Keyword(k) if self.peek_p(1, Punct::LParen) || self.peek_p(1, Punct::Dot) => Err(
-                Diagnostic::new(Code::E1018, t.span, format!("keyword `{k}` used as a name"))
-                    .label("this word is reserved")
-                    .help(format!("pick another name, for example `{k}_zone`")),
-            ),
+            Kind::Keyword("roll") => Err(roll_error(span)),
+            Kind::Keyword(k) if self.peek_p(1, Punct::LParen) || self.peek_p(1, Punct::Dot) => {
+                Err(err_keyword_as_name(k, span))
+            }
             Kind::Ident(name) => {
+                let name = name.clone();
                 self.advance();
                 if self.at_p(Punct::LParen) {
-                    return self.call_rest(name.clone(), t.span);
+                    return self.call(name, span);
                 }
                 Ok(Expr::Name {
-                    name: name.clone(),
-                    span: t.span,
+                    name,
+                    span: NodeSpan(span),
                 })
             }
-            Kind::Punct(Punct::LParen) => {
-                self.advance();
-                let inner = self.expr()?;
-                self.expect_p(Punct::RParen)?;
-                Ok(Expr::Paren {
-                    expr: Box::new(inner),
-                    span: t.span.to(self.last),
-                })
-            }
+            Kind::Punct(Punct::LParen) => self.paren(span),
             _ => Err(self.unexpected("an expression")),
         }
     }
 
-    /// After the callee: `( args )` or `( body for x in set )`.
+    /// `( expr )`: one level.
+    fn paren(&mut self, start: Span) -> PResult<Expr> {
+        self.advance();
+        self.enter()?;
+        let inner = self.expr();
+        self.leave();
+        let inner = inner?;
+        self.expect_p(Punct::RParen)?;
+        Ok(Expr::Paren {
+            expr: Box::new(inner),
+            span: self.node_span(start),
+        })
+    }
+
+    /// After the callee: `( args )` or `( body for x in set )`; one level.
+    fn call(&mut self, callee: String, start: Span) -> PResult<Expr> {
+        self.enter()?;
+        let result = self.call_rest(callee, start);
+        self.leave();
+        result
+    }
+
     fn call_rest(&mut self, callee: String, start: Span) -> PResult<Expr> {
         self.expect_p(Punct::LParen)?;
         if self.at_p(Punct::RParen) {
@@ -2674,7 +2985,7 @@ impl Parser {
             return Ok(Expr::Call {
                 callee,
                 args: Vec::new(),
-                span: start.to(self.last),
+                span: self.node_span(start),
             });
         }
         let first = self.expr()?;
@@ -2689,7 +3000,7 @@ impl Parser {
                 body: Box::new(first),
                 var,
                 over: Box::new(over),
-                span: start.to(self.last),
+                span: self.node_span(start),
             });
         }
         let mut args = vec![first];
@@ -2704,36 +3015,9 @@ impl Parser {
         Ok(Expr::Call {
             callee,
             args,
-            span: start.to(self.last),
+            span: self.node_span(start),
         })
     }
-}
-
-fn unknown_section(word: &str, span: Span) -> Diagnostic {
-    let mut help = format!("use one of: {}", SECTIONS.join(", "));
-    if let Some(c) = closest(word, &SECTIONS) {
-        help = format!("did you mean `{c}`? {help}");
-    }
-    Diagnostic::new(Code::E1024, span, format!("unknown section `{word}`")).help(help)
-}
-
-fn else_error(span: Span) -> Diagnostic {
-    Diagnostic::new(
-        Code::E1015,
-        span,
-        "`else` must be on the same line as the `}` before it",
-    )
-    .help("put `else` on the line of the `}` before it, as `} else {`")
-}
-
-fn elif_error(word: &str, span: Span) -> Diagnostic {
-    Diagnostic::new(Code::E1015, span, format!("`{word}` is not a keyword")).help("write `else if`")
-}
-
-fn roll_error(span: Span) -> Diagnostic {
-    Diagnostic::new(Code::E1033, span, "`roll` inside an expression")
-        .label("randomness only in `let x = roll A to B`")
-        .help("write `let x = roll A to B` on its own line and use `x`")
 }
 
 #[cfg(test)]

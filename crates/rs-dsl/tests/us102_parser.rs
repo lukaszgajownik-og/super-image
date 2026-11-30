@@ -400,16 +400,25 @@ fn parser_never_panics_on_damaged_input() {
     assert_eq!(runs, 5000);
 }
 
-/// Sources nested `n` levels deep in each way the parser recurses or the
-/// AST grows: parentheses, call arguments, unary operators, operator chains,
-/// field access and blocks.
+/// Sources with `n` constructs nested below their section (so `n` + 1
+/// levels of section 4.4) in each way the parser recurses or the AST grows:
+/// parentheses, call arguments, unary operators, operator chains,
+/// comparisons, field access and blocks.
 fn nested(n: usize) -> Vec<(&'static str, String)> {
     let inv = |e: String| format!("dsl 0\n\ninvariants {{\n  invariant i: {e}\n}}\n");
-    let mut blocks = String::from("dsl 0\n\nsetup {\n");
-    blocks.push_str(&"if true {\n".repeat(n));
-    blocks.push_str("shuffle d\n");
-    blocks.push_str(&"}\n".repeat(n));
-    blocks.push_str("}\n");
+    let block = |head: &str| {
+        let mut s = String::from("dsl 0\n\nsetup {\n");
+        s.push_str(&format!("{head} {{\n").repeat(n));
+        s.push_str("shuffle d\n");
+        s.push_str(&"}\n".repeat(n));
+        s.push_str("}\n");
+        s
+    };
+    let mut elifs = String::from("dsl 0\n\nsetup {\n");
+    elifs.push_str(&"if true {\nshuffle d\n} else if false {\n".repeat(n));
+    elifs.push_str("shuffle d\n");
+    elifs.push_str(&"}\n".repeat(n));
+    elifs.push_str("}\n");
     vec![
         (
             "parentheses",
@@ -419,51 +428,81 @@ fn nested(n: usize) -> Vec<(&'static str, String)> {
             "calls",
             inv(format!("{}1{}", "f(".repeat(n), ")".repeat(n))),
         ),
+        (
+            "comprehensions",
+            inv(format!(
+                "{}true{}",
+                "all(".repeat(n),
+                " for x in 1 to 2)".repeat(n)
+            )),
+        ),
         ("unary minus", inv(format!("{}1", "-".repeat(n)))),
         ("not", inv(format!("{}true", "not ".repeat(n)))),
         ("sum", inv(format!("1{}", " + 1".repeat(n)))),
         ("product", inv(format!("1{}", " * 1".repeat(n)))),
         ("and", inv(format!("true{}", " and true".repeat(n)))),
+        (
+            "comparisons",
+            // A comparison and its parenthesis are two levels; `not` makes
+            // an odd count.
+            inv(format!(
+                "{}{}1{}",
+                "not ".repeat(n % 2),
+                "1 == (".repeat(n / 2),
+                ")".repeat(n / 2)
+            )),
+        ),
         ("field access", inv(format!("x{}", ".a".repeat(n)))),
-        ("blocks", blocks),
+        ("ifs", block("if true")),
+        ("fors", block("for i in 1 to 2")),
+        ("else ifs", elifs),
     ]
 }
 
-// US-102 N-8: nesting is limited (E1038), so neither the recursive parser
-// nor a recursive consumer of the AST can overflow the stack. Runs on a
-// thread with 2 MiB of stack, the default of a test thread, in whatever
-// build profile the tests use.
-#[test]
+/// Runs `f` on a thread with a 1 MiB stack: the main thread of Windows.
 #[allow(
     clippy::disallowed_methods,
     clippy::disallowed_types,
     reason = "the test needs a thread with a known stack size"
 )]
-fn deep_nesting_is_an_error_not_a_stack_overflow() {
-    let handle = std::thread::Builder::new()
-        .stack_size(2 * 1024 * 1024)
-        .spawn(|| {
-            let mut failures = Vec::new();
-            for (name, src) in nested(55) {
+fn on_1mib_stack<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
+    std::thread::Builder::new()
+        .stack_size(1024 * 1024)
+        .spawn(f)
+        .expect("spawn")
+        .join()
+        .expect("no stack overflow or panic")
+}
+
+// US-102 N-8 D-5: exactly MAX_DEPTH levels parse, read back from their
+// JSON and drop; one level more is E1038 (section 4.4), for every
+// construct, on a 1 MiB stack in the build profile of the tests (debug).
+#[test]
+fn depth_limit_is_the_same_for_every_construct_and_fits_1mib() {
+    let failures = on_1mib_stack(|| {
+        let max = rs_dsl::MAX_DEPTH as usize;
+        let mut failures = Vec::new();
+        for (name, src) in nested(max - 1) {
+            match rs_dsl::parse(&src) {
+                Ok(program) => {
+                    let text = serde_json::to_string(&program).expect("serialises");
+                    let back: Result<rs_dsl::Program, _> = serde_json::from_str(&text);
+                    if back.as_ref().ok() != Some(&program) {
+                        failures.push(format!("{name}: does not read back: {back:?}"));
+                    }
+                }
+                Err(d) => failures.push(format!("{name} at {max} levels: {d}")),
+            }
+        }
+        for n in [max, 100_000] {
+            for (name, src) in nested(n) {
                 match rs_dsl::parse(&src) {
-                    Ok(program) => {
-                        // Serialising and dropping the deep AST is fine too.
-                        let _ = serde_json::to_string(&program).expect("serialises");
-                    }
-                    Err(d) => failures.push(format!("{name} at depth 55: {d}")),
+                    Err(d) if d.code == rs_dsl::Code::E1038 => {}
+                    other => failures.push(format!("{name} at {} levels: {other:?}", n + 1)),
                 }
             }
-            for n in [70, 100_000] {
-                for (name, src) in nested(n) {
-                    match rs_dsl::parse(&src) {
-                        Err(d) if d.code == rs_dsl::Code::E1038 => {}
-                        other => failures.push(format!("{name} at depth {n}: {other:?}")),
-                    }
-                }
-            }
-            failures
-        })
-        .expect("spawn");
-    let failures = handle.join().expect("no stack overflow or panic");
+        }
+        failures
+    });
     assert!(failures.is_empty(), "\n  {}", failures.join("\n  "));
 }

@@ -88,7 +88,7 @@ pub enum Code {
     E1036,
     /// Name longer than 64 characters.
     E1037,
-    /// Expressions or blocks nested too deeply.
+    /// Blocks or expressions nested more than 20 levels deep.
     E1038,
 }
 
@@ -221,7 +221,7 @@ impl Code {
             Code::E1035 => "more than one item on a line, or code after `dsl 0`",
             Code::E1036 => "text in an expression",
             Code::E1037 => "name longer than 64 characters",
-            Code::E1038 => "expressions or blocks nested more than 64 levels deep",
+            Code::E1038 => "blocks or expressions nested more than 20 levels deep (section 4.4)",
         }
     }
 
@@ -249,7 +249,7 @@ impl Serialize for Code {
 /// Messages start lowercase, have no final period and put names in
 /// backticks (section 15). `label` is the short text shown under the
 /// marked source; `help` is the `= help:` line with the fix.
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Diagnostic {
     /// Stable code, `E1xxx`.
     pub code: Code,
@@ -289,20 +289,6 @@ impl Diagnostic {
         self
     }
 }
-
-/// Compares everything, the position of the span included (spans alone
-/// compare equal, see [`Span`]).
-impl PartialEq for Diagnostic {
-    fn eq(&self, other: &Diagnostic) -> bool {
-        self.code == other.code
-            && self.message == other.message
-            && self.span.same_place(&other.span)
-            && self.label == other.label
-            && self.help == other.help
-    }
-}
-
-impl Eq for Diagnostic {}
 
 impl core::fmt::Display for Diagnostic {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {

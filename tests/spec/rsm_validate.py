@@ -49,7 +49,7 @@ def walk_statements(stmts, f):
         if st["node"] == "if":
             for br in st["branches"]:
                 walk_statements(br["body"], f)
-            walk_statements(st["else"], f)
+            walk_statements((st["else"] or {}).get("body"), f)
         elif st["node"] == "for":
             walk_statements(st["body"], f)
 

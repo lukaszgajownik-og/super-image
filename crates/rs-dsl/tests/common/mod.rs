@@ -15,7 +15,7 @@
 use std::fs;
 use std::path::PathBuf;
 
-use serde_json::{Map, Value};
+use serde_json::Value;
 
 /// The repository root (`crates/rs-dsl` is two levels below it).
 pub fn repo_root() -> PathBuf {
@@ -56,44 +56,16 @@ const STRIPPED: [&str; 11] = [
     "header_trailing_comment",
 ];
 
-/// The AST without trivia and spans, in the shape of the abridged AST of
-/// tests/spec/rsm_parser.py. Three simplifications of that tool are applied
-/// to both sides: edges have no `node`, a goal has only the fields of its
-/// form (`value`, or `min` and `max`), and `else` is the list of statements.
+/// The AST without trivia and spans: what tests/spec/rsm_parser.py builds
+/// (it does not track `//` comments, blank lines or positions).
 pub fn comparable(v: &Value) -> Value {
     match v {
-        Value::Object(map) => {
-            let mut out = Map::new();
-            for (k, x) in map {
-                if STRIPPED.contains(&k.as_str()) {
-                    continue;
-                }
-                out.insert(k.clone(), comparable(x));
-            }
-            let node = out.get("node").and_then(Value::as_str).map(str::to_owned);
-            match node.as_deref() {
-                Some("edge") => {
-                    out.remove("node");
-                }
-                Some("goal") => {
-                    for k in ["value", "min", "max"] {
-                        if out.get(k).is_some_and(Value::is_null) {
-                            out.remove(k);
-                        }
-                    }
-                }
-                Some("if") => {
-                    if let Some(Value::Object(e)) = out.get("else")
-                        && let Some(body) = e.get("body")
-                    {
-                        let body = body.clone();
-                        out.insert("else".to_owned(), body);
-                    }
-                }
-                _ => {}
-            }
-            Value::Object(out)
-        }
+        Value::Object(map) => Value::Object(
+            map.iter()
+                .filter(|(k, _)| !STRIPPED.contains(&k.as_str()))
+                .map(|(k, x)| (k.clone(), comparable(x)))
+                .collect(),
+        ),
         Value::Array(items) => Value::Array(items.iter().map(comparable).collect()),
         other => other.clone(),
     }

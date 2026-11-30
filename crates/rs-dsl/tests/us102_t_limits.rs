@@ -246,32 +246,33 @@ fn us102_bad_names() {
 
 // ------------------------------------------------------------------ depth
 
-// US-102 D-5 N-8: 64 levels are allowed, 65 are E1038 (section 4.4), for
-// every construct that counts a level. The section block is level 1 and
-// each of the `n` nested constructs one more, so `n` = 63 is exactly 64
-// levels. (No comparison in these files: section 4.4 does not say whether
-// a comparison counts.)
+// US-102 D-5 N-8: MAX_DEPTH (20) levels are allowed, one more is E1038
+// (section 4.4), for every construct that counts a level. The section block
+// is level 1 and each of the `n` nested constructs one more, so
+// `n` = MAX_DEPTH - 1 is exactly MAX_DEPTH levels. (Changed in the fix round
+// of US-102: the limit went from 64 to 20, see section 4.4.)
 #[test]
-fn us102_depth_64_ok_65_is_e1038() {
+fn us102_depth_max_ok_max_plus_one_is_e1038() {
+    let max = rs_dsl::MAX_DEPTH as usize;
     let mut wrong = Vec::new();
-    for (what, src) in deep_expressions(63) {
+    for (what, src) in deep_expressions(max - 1) {
         if let Err(d) = rs_dsl::parse(&src) {
             wrong.push(format!(
-                "{what}: 64 levels rejected with {:?} at {}:{}",
+                "{what}: {max} levels rejected with {:?} at {}:{}",
                 d.code, d.span.line, d.span.column
             ));
         }
     }
-    for (what, src) in deep_expressions(64) {
+    for (what, src) in deep_expressions(max) {
         match rs_dsl::parse(&src) {
             Err(d) if d.code == Code::E1038 => check_diagnostic_shape(&src, &d).unwrap(),
-            other => wrong.push(format!("{what}: 65 levels gave {:?}", other.err())),
+            other => wrong.push(format!("{what}: {} levels gave {:?}", max + 1, other.err())),
         }
     }
     for (what, src) in deep_expressions(1000) {
         assert_eq!(parse_err(&src).code, Code::E1038, "{what}");
     }
-    assert_eq!(rs_dsl::MAX_DEPTH, 64);
+    assert_eq!(rs_dsl::MAX_DEPTH, 20);
     assert!(
         wrong.is_empty(),
         "nesting limit off the spec:\n{}",
@@ -282,8 +283,8 @@ fn us102_depth_64_ok_65_is_e1038() {
 // US-102 D-5: one level below the limit is accepted in any reading of
 // section 4.4, and its AST satisfies the schema.
 #[test]
-fn us102_depth_63_is_accepted() {
-    for (what, src) in deep_expressions(62) {
+fn us102_depth_below_max_is_accepted() {
+    for (what, src) in deep_expressions(rs_dsl::MAX_DEPTH as usize - 2) {
         let p = rs_dsl::parse(&src).unwrap_or_else(|d| panic!("{what}: {d:?}"));
         let v = to_json(&p);
         assert!(
@@ -301,7 +302,7 @@ fn us102_depth_63_is_accepted() {
 #[test]
 fn us102_deepest_ast_reads_back_from_json() {
     let mut failures = Vec::new();
-    for (what, src) in deep_expressions(62) {
+    for (what, src) in deep_expressions(rs_dsl::MAX_DEPTH as usize - 1) {
         let Ok(program) = rs_dsl::parse(&src) else {
             continue;
         };

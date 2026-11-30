@@ -113,68 +113,11 @@ struct Known {
     why: &'static str,
 }
 
-const KNOWN_CODE_DIFFERENCES: &[Known] = &[
-    Known {
-        rs_dsl: "E1010",
-        reference: "E1026",
-        spec_decides: true,
-        why: "`title \"Nim\"`, `title title: ...`: the key is known, the `:` is missing; E1026 is for unknown keys",
-    },
-    Known {
-        rs_dsl: "E1010",
-        reference: "E1024",
-        spec_decides: true,
-        why: "`-=`, `{` or a string at top level: section 5.1 makes an unknown *word* E1024; these are not words",
-    },
-    Known {
-        rs_dsl: "E1021",
-        reference: "E1010",
-        spec_decides: true,
-        why: "`= 55%` in params: section 3.8, a percent outside goals is E1021",
-    },
-    Known {
-        rs_dsl: "E1021",
-        reference: "E1024",
-        spec_decides: true,
-        why: "`55% {` at top level: section 3.8, a percent outside goals is E1021",
-    },
-    Known {
-        rs_dsl: "E1031",
-        reference: "E1026",
-        spec_decides: true,
-        why: "a `///` line followed by a property: section 3.4, E1031",
-    },
-    Known {
-        rs_dsl: "E1031",
-        reference: "E1010",
-        spec_decides: true,
-        why: "a `///` line at the end of a block: section 3.4, E1031",
-    },
-    Known {
-        rs_dsl: "E1035",
-        reference: "E1001",
-        spec_decides: true,
-        why: "`dsl 0 0`: section 3.2, anything after `dsl 0` is E1035",
-    },
-    Known {
-        rs_dsl: "E1010",
-        reference: "E1035",
-        spec_decides: false,
-        why: "`} }`: is a second `}` on the line a second item (E1035) or an unexpected token (E1010)?",
-    },
-    Known {
-        rs_dsl: "E1035",
-        reference: "E1010",
-        spec_decides: false,
-        why: "`{ visibility: public public }`: a second item in a one-line block, E1035 or E1010?",
-    },
-    Known {
-        rs_dsl: "E1029",
-        reference: "E1030",
-        spec_decides: false,
-        why: "`@ A1 \"...\"`: an `@` without a name, malformed `@assume` (E1029) or unknown annotation (E1030)?",
-    },
-];
+/// Empty since the fix round of US-102: the spec now decides the three cases
+/// it left open (sections 3.3 and 3.5: `} }` is E1010, a second item in a
+/// one-line block E1035, `@` without a name E1029), and tests/spec/ was
+/// brought in line with the rulings that already decided for rs-dsl.
+const KNOWN_CODE_DIFFERENCES: &[Known] = &[];
 
 // US-102 D-5 D-9: the known differences of first-error codes are
 // documented; the three that the spec does not decide need a spec change.
@@ -185,7 +128,8 @@ fn us102_known_code_differences_are_documented() {
         .filter(|k| !k.spec_decides)
         .map(|k| format!("{} vs {}: {}", k.rs_dsl, k.reference, k.why))
         .collect();
-    assert_eq!(undecided.len(), 3, "{undecided:#?}");
+    // Changed in the fix round of US-102: the spec decides all of them now.
+    assert!(undecided.is_empty(), "{undecided:#?}");
 }
 
 // US-102 D-5 D-9: every mutation is judged the same by rs-dsl and by the

@@ -165,7 +165,9 @@ fn cases() -> Vec<(Code, String)> {
             Code::E1038,
             format!(
                 "dsl 0\n\ninvariants {{\n  invariant i: {}⟦1⟧{}\n}}\n",
-                "(".repeat(rs_dsl::MAX_DEPTH as usize - 1),
+                // The section is level 1 and each `(` one more: the last
+                // `(` opens level MAX_DEPTH + 1, reported at what follows it.
+                "(".repeat(rs_dsl::MAX_DEPTH as usize),
                 ")".repeat(80)
             ),
         ),

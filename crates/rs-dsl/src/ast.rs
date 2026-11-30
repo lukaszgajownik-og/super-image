@@ -9,13 +9,13 @@
 //!
 //! Trivia (comments, `@assume`, blank lines) are part of the AST and of its
 //! equality, so that the formatter can reproduce a canonical file byte for
-//! byte (section 13.1). Spans are not part of equality (see [`Span`]).
+//! byte (section 13.1). Spans are not part of equality (see [`NodeSpan`]).
 
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-use crate::span::Span;
+use crate::span::{NodeSpan, Span};
 
 /// `@assume` above an item (section 3.5).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -25,8 +25,8 @@ pub struct Assume {
     /// The text, unescaped.
     pub text: String,
     /// The whole `@assume` line.
-    #[serde(default, skip_serializing_if = "Span::is_unknown")]
-    pub span: Span,
+    #[serde(default, skip_serializing_if = "NodeSpan::is_unknown")]
+    pub span: NodeSpan,
 }
 
 /// The trivia of an item (section 13.1). In JSON its fields sit directly in
@@ -144,8 +144,8 @@ pub struct GameSection {
     /// Trivia of `title:`.
     pub property_trivia: PropertyTriviaMap,
     /// From `game` to the closing `}`.
-    #[serde(default, skip_serializing_if = "Span::is_unknown")]
-    pub span: Span,
+    #[serde(default, skip_serializing_if = "NodeSpan::is_unknown")]
+    pub span: NodeSpan,
 }
 
 /// `players { count: A to B }`; `count: N` gives `min == max == N`.
@@ -158,8 +158,8 @@ pub struct Players {
     /// Trivia of `count:`.
     pub property_trivia: PropertyTriviaMap,
     /// From `players` to the closing `}`.
-    #[serde(default, skip_serializing_if = "Span::is_unknown")]
-    pub span: Span,
+    #[serde(default, skip_serializing_if = "NodeSpan::is_unknown")]
+    pub span: NodeSpan,
 }
 
 /// `param name: type = default`.
@@ -179,8 +179,8 @@ pub struct Param {
     #[serde(flatten)]
     pub trivia: Trivia,
     /// The declaration line.
-    #[serde(default, skip_serializing_if = "Span::is_unknown")]
-    pub span: Span,
+    #[serde(default, skip_serializing_if = "NodeSpan::is_unknown")]
+    pub span: NodeSpan,
 }
 
 /// A type: `int A to B`, `bool` or a named type (`player`, an enum, a node,
@@ -195,22 +195,22 @@ pub enum Type {
         /// Upper bound.
         max: Box<Expr>,
         /// Location.
-        #[serde(default, skip_serializing_if = "Span::is_unknown")]
-        span: Span,
+        #[serde(default, skip_serializing_if = "NodeSpan::is_unknown")]
+        span: NodeSpan,
     },
     /// `bool`.
     BoolType {
         /// Location.
-        #[serde(default, skip_serializing_if = "Span::is_unknown")]
-        span: Span,
+        #[serde(default, skip_serializing_if = "NodeSpan::is_unknown")]
+        span: NodeSpan,
     },
     /// A name.
     NamedType {
         /// The type's name.
         name: String,
         /// Location.
-        #[serde(default, skip_serializing_if = "Span::is_unknown")]
-        span: Span,
+        #[serde(default, skip_serializing_if = "NodeSpan::is_unknown")]
+        span: NodeSpan,
     },
 }
 
@@ -223,8 +223,8 @@ pub struct Field {
     #[serde(rename = "type")]
     pub ty: Type,
     /// Location.
-    #[serde(default, skip_serializing_if = "Span::is_unknown")]
-    pub span: Span,
+    #[serde(default, skip_serializing_if = "NodeSpan::is_unknown")]
+    pub span: NodeSpan,
 }
 
 /// A declaration in `components`.
@@ -254,8 +254,8 @@ pub struct EnumDecl {
     #[serde(flatten)]
     pub trivia: Trivia,
     /// Location.
-    #[serde(default, skip_serializing_if = "Span::is_unknown")]
-    pub span: Span,
+    #[serde(default, skip_serializing_if = "NodeSpan::is_unknown")]
+    pub span: NodeSpan,
 }
 
 /// `token name { copies: e  start: z }`.
@@ -277,8 +277,8 @@ pub struct TokenDecl {
     /// Trivia of `copies:` and `start:`.
     pub property_trivia: PropertyTriviaMap,
     /// Location.
-    #[serde(default, skip_serializing_if = "Span::is_unknown")]
-    pub span: Span,
+    #[serde(default, skip_serializing_if = "NodeSpan::is_unknown")]
+    pub span: NodeSpan,
 }
 
 /// `card name(field: type, ...) { copies: e  start: z }`.
@@ -302,8 +302,8 @@ pub struct CardDecl {
     /// Trivia of `copies:` and `start:`.
     pub property_trivia: PropertyTriviaMap,
     /// Location.
-    #[serde(default, skip_serializing_if = "Span::is_unknown")]
-    pub span: Span,
+    #[serde(default, skip_serializing_if = "NodeSpan::is_unknown")]
+    pub span: NodeSpan,
 }
 
 /// `counter name per K: int min to max = default`.
@@ -325,8 +325,8 @@ pub struct CounterDecl {
     #[serde(flatten)]
     pub trivia: Trivia,
     /// Location.
-    #[serde(default, skip_serializing_if = "Span::is_unknown")]
-    pub span: Span,
+    #[serde(default, skip_serializing_if = "NodeSpan::is_unknown")]
+    pub span: NodeSpan,
 }
 
 /// A declaration in `board`.
@@ -356,8 +356,8 @@ pub struct GraphDecl {
     /// Comments before the closing `}`.
     pub end_comments: Vec<String>,
     /// Location.
-    #[serde(default, skip_serializing_if = "Span::is_unknown")]
-    pub span: Span,
+    #[serde(default, skip_serializing_if = "NodeSpan::is_unknown")]
+    pub span: NodeSpan,
 }
 
 /// `node name { a, b }` inside a graph.
@@ -374,8 +374,8 @@ pub struct NodeType {
     #[serde(flatten)]
     pub trivia: Trivia,
     /// Location.
-    #[serde(default, skip_serializing_if = "Span::is_unknown")]
-    pub span: Span,
+    #[serde(default, skip_serializing_if = "NodeSpan::is_unknown")]
+    pub span: NodeSpan,
 }
 
 /// `edge name { e: a, b ... }` inside a graph.
@@ -394,8 +394,8 @@ pub struct EdgeType {
     /// Comments before the closing `}`.
     pub end_comments: Vec<String>,
     /// Location.
-    #[serde(default, skip_serializing_if = "Span::is_unknown")]
-    pub span: Span,
+    #[serde(default, skip_serializing_if = "NodeSpan::is_unknown")]
+    pub span: NodeSpan,
 }
 
 /// One edge `name: a, b`. A declaration (section 4.2), so it carries a doc
@@ -415,8 +415,8 @@ pub struct Edge {
     #[serde(flatten)]
     pub trivia: Trivia,
     /// Location.
-    #[serde(default, skip_serializing_if = "Span::is_unknown")]
-    pub span: Span,
+    #[serde(default, skip_serializing_if = "NodeSpan::is_unknown")]
+    pub span: NodeSpan,
 }
 
 /// `grid name { cell c  width: w  height: h }`.
@@ -440,8 +440,8 @@ pub struct GridDecl {
     /// Trivia of `cell`, `width:` and `height:`.
     pub property_trivia: PropertyTriviaMap,
     /// Location.
-    #[serde(default, skip_serializing_if = "Span::is_unknown")]
-    pub span: Span,
+    #[serde(default, skip_serializing_if = "NodeSpan::is_unknown")]
+    pub span: NodeSpan,
 }
 
 /// `zone name per K { visibility: v  ordered: b }`.
@@ -466,8 +466,8 @@ pub struct Zone {
     /// Trivia of `visibility:` and `ordered:`.
     pub property_trivia: PropertyTriviaMap,
     /// Location.
-    #[serde(default, skip_serializing_if = "Span::is_unknown")]
-    pub span: Span,
+    #[serde(default, skip_serializing_if = "NodeSpan::is_unknown")]
+    pub span: NodeSpan,
 }
 
 /// `turn { order: o  step ... }`.
@@ -480,8 +480,8 @@ pub struct Turn {
     /// Trivia of `order:`.
     pub property_trivia: PropertyTriviaMap,
     /// From `turn` to the closing `}`.
-    #[serde(default, skip_serializing_if = "Span::is_unknown")]
-    pub span: Span,
+    #[serde(default, skip_serializing_if = "NodeSpan::is_unknown")]
+    pub span: NodeSpan,
 }
 
 /// `step name { choose: a, b }`.
@@ -502,8 +502,8 @@ pub struct Step {
     /// Trivia of `choose:`.
     pub property_trivia: PropertyTriviaMap,
     /// Location.
-    #[serde(default, skip_serializing_if = "Span::is_unknown")]
-    pub span: Span,
+    #[serde(default, skip_serializing_if = "NodeSpan::is_unknown")]
+    pub span: NodeSpan,
 }
 
 /// `action name(params) { require { } cost { } effect { } }`.
@@ -530,8 +530,8 @@ pub struct Action {
     /// Trivia of `require`, `cost` and `effect`.
     pub property_trivia: PropertyTriviaMap,
     /// Location.
-    #[serde(default, skip_serializing_if = "Span::is_unknown")]
-    pub span: Span,
+    #[serde(default, skip_serializing_if = "NodeSpan::is_unknown")]
+    pub span: NodeSpan,
 }
 
 /// One condition line of `require`: an expression node with trivia fields.
@@ -569,8 +569,8 @@ pub struct Trigger {
     /// Trivia of `on:`, `when:` and `effect`.
     pub property_trivia: PropertyTriviaMap,
     /// Location.
-    #[serde(default, skip_serializing_if = "Span::is_unknown")]
-    pub span: Span,
+    #[serde(default, skip_serializing_if = "NodeSpan::is_unknown")]
+    pub span: NodeSpan,
 }
 
 /// `emptied(z)`: the event name (checked by the validator) and its zone.
@@ -581,8 +581,8 @@ pub struct Event {
     /// The zone instance.
     pub zone: ZoneRef,
     /// Location.
-    #[serde(default, skip_serializing_if = "Span::is_unknown")]
-    pub span: Span,
+    #[serde(default, skip_serializing_if = "NodeSpan::is_unknown")]
+    pub span: NodeSpan,
 }
 
 /// `condition name per K { when: e  outcome: o }`.
@@ -607,8 +607,8 @@ pub struct Condition {
     /// Trivia of `when:` and `outcome:`.
     pub property_trivia: PropertyTriviaMap,
     /// Location.
-    #[serde(default, skip_serializing_if = "Span::is_unknown")]
-    pub span: Span,
+    #[serde(default, skip_serializing_if = "NodeSpan::is_unknown")]
+    pub span: NodeSpan,
 }
 
 /// `win(p)`, `lose(p)`, `draw` or `by_score`. The parser takes any name; the
@@ -620,8 +620,8 @@ pub struct Outcome {
     /// The argument in parentheses, or `null`.
     pub player: Option<Expr>,
     /// Location.
-    #[serde(default, skip_serializing_if = "Span::is_unknown")]
-    pub span: Span,
+    #[serde(default, skip_serializing_if = "NodeSpan::is_unknown")]
+    pub span: NodeSpan,
 }
 
 /// `scoring { final { } rank_by: a, b }`.
@@ -635,8 +635,8 @@ pub struct Scoring {
     /// Trivia of `final` and `rank_by:`.
     pub property_trivia: PropertyTriviaMap,
     /// From `scoring` to the closing `}`.
-    #[serde(default, skip_serializing_if = "Span::is_unknown")]
-    pub span: Span,
+    #[serde(default, skip_serializing_if = "NodeSpan::is_unknown")]
+    pub span: NodeSpan,
 }
 
 /// `invariant name: e`.
@@ -653,8 +653,8 @@ pub struct Invariant {
     #[serde(flatten)]
     pub trivia: Trivia,
     /// Location.
-    #[serde(default, skip_serializing_if = "Span::is_unknown")]
-    pub span: Span,
+    #[serde(default, skip_serializing_if = "NodeSpan::is_unknown")]
+    pub span: NodeSpan,
 }
 
 /// `goal name: metric op value` or `goal name: metric in min to max`.
@@ -679,8 +679,8 @@ pub struct Goal {
     #[serde(flatten)]
     pub trivia: Trivia,
     /// Location.
-    #[serde(default, skip_serializing_if = "Span::is_unknown")]
-    pub span: Span,
+    #[serde(default, skip_serializing_if = "NodeSpan::is_unknown")]
+    pub span: NodeSpan,
 }
 
 /// `win_rate(seat: 1)`.
@@ -691,8 +691,8 @@ pub struct Metric {
     /// Arguments, `[]` without parentheses.
     pub args: Vec<MetricArg>,
     /// Location.
-    #[serde(default, skip_serializing_if = "Span::is_unknown")]
-    pub span: Span,
+    #[serde(default, skip_serializing_if = "NodeSpan::is_unknown")]
+    pub span: NodeSpan,
 }
 
 /// `seat: 1`, `seat: name`, `name` or `5%`. A bare name is
@@ -704,8 +704,8 @@ pub struct MetricArg {
     /// A goal value or a name.
     pub value: Option<MetricValue>,
     /// Location.
-    #[serde(default, skip_serializing_if = "Span::is_unknown")]
-    pub span: Span,
+    #[serde(default, skip_serializing_if = "NodeSpan::is_unknown")]
+    pub span: NodeSpan,
 }
 
 /// A metric argument value.
@@ -726,8 +726,8 @@ pub struct GoalValue {
     /// `null`, `percent` or `pp`.
     pub unit: Option<GoalUnit>,
     /// Location.
-    #[serde(default, skip_serializing_if = "Span::is_unknown")]
-    pub span: Span,
+    #[serde(default, skip_serializing_if = "NodeSpan::is_unknown")]
+    pub span: NodeSpan,
 }
 
 /// The unit of a goal value.
@@ -774,8 +774,8 @@ pub struct ZoneRef {
     /// The key, or `null`.
     pub key: Option<Expr>,
     /// Location.
-    #[serde(default, skip_serializing_if = "Span::is_unknown")]
-    pub span: Span,
+    #[serde(default, skip_serializing_if = "NodeSpan::is_unknown")]
+    pub span: NodeSpan,
 }
 
 /// A statement (section 9).
@@ -851,8 +851,8 @@ pub struct Move {
     #[serde(flatten)]
     pub trivia: Trivia,
     /// Location.
-    #[serde(default, skip_serializing_if = "Span::is_unknown")]
-    pub span: Span,
+    #[serde(default, skip_serializing_if = "NodeSpan::is_unknown")]
+    pub span: NodeSpan,
 }
 
 /// `deal amount from from to z`.
@@ -868,8 +868,8 @@ pub struct Deal {
     #[serde(flatten)]
     pub trivia: Trivia,
     /// Location.
-    #[serde(default, skip_serializing_if = "Span::is_unknown")]
-    pub span: Span,
+    #[serde(default, skip_serializing_if = "NodeSpan::is_unknown")]
+    pub span: NodeSpan,
 }
 
 /// `shuffle z`.
@@ -881,8 +881,8 @@ pub struct Shuffle {
     #[serde(flatten)]
     pub trivia: Trivia,
     /// Location.
-    #[serde(default, skip_serializing_if = "Span::is_unknown")]
-    pub span: Span,
+    #[serde(default, skip_serializing_if = "NodeSpan::is_unknown")]
+    pub span: NodeSpan,
 }
 
 /// `let name = value`.
@@ -896,8 +896,8 @@ pub struct Let {
     #[serde(flatten)]
     pub trivia: Trivia,
     /// Location.
-    #[serde(default, skip_serializing_if = "Span::is_unknown")]
-    pub span: Span,
+    #[serde(default, skip_serializing_if = "NodeSpan::is_unknown")]
+    pub span: NodeSpan,
 }
 
 /// `let name = roll min to max`.
@@ -913,8 +913,8 @@ pub struct LetRoll {
     #[serde(flatten)]
     pub trivia: Trivia,
     /// Location.
-    #[serde(default, skip_serializing_if = "Span::is_unknown")]
-    pub span: Span,
+    #[serde(default, skip_serializing_if = "NodeSpan::is_unknown")]
+    pub span: NodeSpan,
 }
 
 /// `target op value`.
@@ -930,8 +930,8 @@ pub struct Assign {
     #[serde(flatten)]
     pub trivia: Trivia,
     /// Location.
-    #[serde(default, skip_serializing_if = "Span::is_unknown")]
-    pub span: Span,
+    #[serde(default, skip_serializing_if = "NodeSpan::is_unknown")]
+    pub span: NodeSpan,
 }
 
 /// The target of an assignment: `c` or `c(key)`.
@@ -942,8 +942,8 @@ pub struct Target {
     /// The key, or `null`.
     pub key: Option<Expr>,
     /// Location.
-    #[serde(default, skip_serializing_if = "Span::is_unknown")]
-    pub span: Span,
+    #[serde(default, skip_serializing_if = "NodeSpan::is_unknown")]
+    pub span: NodeSpan,
 }
 
 /// The operator of an assignment.
@@ -976,8 +976,8 @@ pub struct If {
     #[serde(flatten)]
     pub trivia: Trivia,
     /// Location.
-    #[serde(default, skip_serializing_if = "Span::is_unknown")]
-    pub span: Span,
+    #[serde(default, skip_serializing_if = "NodeSpan::is_unknown")]
+    pub span: NodeSpan,
 }
 
 /// `if cond { body }` or `else if cond { body }`.
@@ -990,8 +990,8 @@ pub struct IfBranch {
     /// Comments before the closing `}`.
     pub end_comments: Vec<String>,
     /// Location.
-    #[serde(default, skip_serializing_if = "Span::is_unknown")]
-    pub span: Span,
+    #[serde(default, skip_serializing_if = "NodeSpan::is_unknown")]
+    pub span: NodeSpan,
 }
 
 /// `else { body }`.
@@ -1002,8 +1002,8 @@ pub struct ElseBranch {
     /// Comments before the closing `}`.
     pub end_comments: Vec<String>,
     /// Location.
-    #[serde(default, skip_serializing_if = "Span::is_unknown")]
-    pub span: Span,
+    #[serde(default, skip_serializing_if = "NodeSpan::is_unknown")]
+    pub span: NodeSpan,
 }
 
 /// `for var in over { body }`.
@@ -1021,8 +1021,8 @@ pub struct For {
     /// Comments before the closing `}`.
     pub end_comments: Vec<String>,
     /// Location.
-    #[serde(default, skip_serializing_if = "Span::is_unknown")]
-    pub span: Span,
+    #[serde(default, skip_serializing_if = "NodeSpan::is_unknown")]
+    pub span: NodeSpan,
 }
 
 /// An expression (section 8).
@@ -1034,24 +1034,24 @@ pub enum Expr {
         /// Its value, 0 to 2^53 - 1.
         value: i64,
         /// Location.
-        #[serde(default, skip_serializing_if = "Span::is_unknown")]
-        span: Span,
+        #[serde(default, skip_serializing_if = "NodeSpan::is_unknown")]
+        span: NodeSpan,
     },
     /// `true` or `false`.
     Bool {
         /// Its value.
         value: bool,
         /// Location.
-        #[serde(default, skip_serializing_if = "Span::is_unknown")]
-        span: Span,
+        #[serde(default, skip_serializing_if = "NodeSpan::is_unknown")]
+        span: NodeSpan,
     },
     /// A name, `players`, `actor` and `turns` included.
     Name {
         /// The name.
         name: String,
         /// Location.
-        #[serde(default, skip_serializing_if = "Span::is_unknown")]
-        span: Span,
+        #[serde(default, skip_serializing_if = "NodeSpan::is_unknown")]
+        span: NodeSpan,
     },
     /// `callee(args)`.
     Call {
@@ -1060,8 +1060,8 @@ pub enum Expr {
         /// The arguments.
         args: Vec<Expr>,
         /// Location.
-        #[serde(default, skip_serializing_if = "Span::is_unknown")]
-        span: Span,
+        #[serde(default, skip_serializing_if = "NodeSpan::is_unknown")]
+        span: NodeSpan,
     },
     /// `callee(body for var in over)`.
     Comprehension {
@@ -1074,8 +1074,8 @@ pub enum Expr {
         /// The set.
         over: Box<Expr>,
         /// Location.
-        #[serde(default, skip_serializing_if = "Span::is_unknown")]
-        span: Span,
+        #[serde(default, skip_serializing_if = "NodeSpan::is_unknown")]
+        span: NodeSpan,
     },
     /// `object.attr`.
     Attr {
@@ -1084,8 +1084,8 @@ pub enum Expr {
         /// The attribute.
         attr: String,
         /// Location.
-        #[serde(default, skip_serializing_if = "Span::is_unknown")]
-        span: Span,
+        #[serde(default, skip_serializing_if = "NodeSpan::is_unknown")]
+        span: NodeSpan,
     },
     /// `-x` or `not x`.
     Unary {
@@ -1094,8 +1094,8 @@ pub enum Expr {
         /// The operand.
         operand: Box<Expr>,
         /// Location.
-        #[serde(default, skip_serializing_if = "Span::is_unknown")]
-        span: Span,
+        #[serde(default, skip_serializing_if = "NodeSpan::is_unknown")]
+        span: NodeSpan,
     },
     /// `left op right`.
     Binary {
@@ -1106,8 +1106,8 @@ pub enum Expr {
         /// Right operand.
         right: Box<Expr>,
         /// Location.
-        #[serde(default, skip_serializing_if = "Span::is_unknown")]
-        span: Span,
+        #[serde(default, skip_serializing_if = "NodeSpan::is_unknown")]
+        span: NodeSpan,
     },
     /// `value in min to max`.
     InRange {
@@ -1118,8 +1118,8 @@ pub enum Expr {
         /// Upper bound.
         max: Box<Expr>,
         /// Location.
-        #[serde(default, skip_serializing_if = "Span::is_unknown")]
-        span: Span,
+        #[serde(default, skip_serializing_if = "NodeSpan::is_unknown")]
+        span: NodeSpan,
     },
     /// `min to max` as a set.
     Range {
@@ -1128,16 +1128,16 @@ pub enum Expr {
         /// Last element.
         max: Box<Expr>,
         /// Location.
-        #[serde(default, skip_serializing_if = "Span::is_unknown")]
-        span: Span,
+        #[serde(default, skip_serializing_if = "NodeSpan::is_unknown")]
+        span: NodeSpan,
     },
     /// `(expr)`, kept so that the formatter reproduces the parentheses.
     Paren {
         /// The expression inside.
         expr: Box<Expr>,
         /// Location, parentheses included.
-        #[serde(default, skip_serializing_if = "Span::is_unknown")]
-        span: Span,
+        #[serde(default, skip_serializing_if = "NodeSpan::is_unknown")]
+        span: NodeSpan,
     },
 }
 
@@ -1155,7 +1155,7 @@ impl Expr {
             | Expr::Binary { span, .. }
             | Expr::InRange { span, .. }
             | Expr::Range { span, .. }
-            | Expr::Paren { span, .. } => *span,
+            | Expr::Paren { span, .. } => span.get(),
         }
     }
 }
