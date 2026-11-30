@@ -311,6 +311,14 @@ fn undetected(ws: &Mutable, test_target: &str, mutations: &[Mutation<'_>]) -> Ve
         mutate(ws);
         match ws.run_tests(test_target) {
             Ok(_) => missed.push(format!("{name}: `cargo test --test {test_target}` passed")),
+            // Since US-104 rs-cli depends on rs-dsl, so the gate's test
+            // binary builds rs-dsl too: a dependency of rs-dsl on rs-cli is
+            // a cycle cargo rejects, and an inner attribute after the items
+            // of rs-dsl's lib.rs does not compile. Both stop the gate before
+            // any test runs, which is still a rejection.
+            Err(t)
+                if t.contains("cyclic package dependency")
+                    || t.contains("an inner attribute is not permitted") => {}
             Err(t) if !t.contains("test result: FAILED") => missed.push(format!(
                 "{name}: the gate failed, but not in a test (build or setup error)\n{t}"
             )),

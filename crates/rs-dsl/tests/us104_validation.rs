@@ -5,11 +5,17 @@
 //! place it must mark (`⟦...⟧`), so each class of error has a test in the
 //! repo (acceptance criterion 3 of US-104).
 
+use std::sync::LazyLock;
+
 use rs_dsl::{Code, Diagnostic, Span, Stage};
 
-const NIM: &str = include_str!("../../../games/nim/nim.rsm");
-const WAR: &str = include_str!("../../../games/war/war.rsm");
-const SPEC: &str = include_str!("../../../docs/dsl-spec.md");
+// Files outside the crate are read at run time (see `common`), so the scratch
+// workspaces of the US-002 and US-005 tests, which copy only `crates/`, build.
+mod common;
+
+static NIM: LazyLock<String> = LazyLock::new(|| common::read("games/nim/nim.rsm"));
+static WAR: LazyLock<String> = LazyLock::new(|| common::read("games/war/war.rsm"));
+static SPEC: LazyLock<String> = LazyLock::new(|| common::read("docs/dsl-spec.md"));
 
 /// A small valid game without warnings, the base of the cases.
 const BASE: &str = r#"dsl 0
@@ -147,8 +153,12 @@ fn us104_base_is_valid() {
 #[test]
 fn us104_corpus_is_valid_with_one_warning() {
     for (src, line, note) in [
-        (NIM, 61, "it applies to `choose` at line 62"),
-        (WAR, 77, "it applies to the `for` statement at line 78"),
+        (NIM.as_str(), 61, "it applies to `choose` at line 62"),
+        (
+            WAR.as_str(),
+            77,
+            "it applies to the `for` statement at line 78",
+        ),
     ] {
         let r = rs_dsl::check(src);
         assert!(r.valid());
@@ -528,7 +538,7 @@ fn us104_no_cascade_after_unknown_names() {
     );
     let r = rs_dsl::check(&src);
     assert_eq!(codes(&r), vec![Code::E2003]);
-    let src = mutate(WAR, 34, "  zone piles per player {");
+    let src = mutate(&WAR, 34, "  zone piles per player {");
     let r = rs_dsl::check(&src);
     assert_eq!(codes(&r), vec![Code::E2003, Code::W2101]);
 }
@@ -609,7 +619,7 @@ fn strip_spans(v: &mut serde_json::Value) {
 fn us104_brief_examples() {
     // Example 3.
     let r = rs_dsl::check(&mutate(
-        NIM,
+        &NIM,
         69,
         "    require { count(heap(which)) = amount }",
     ));
@@ -620,7 +630,7 @@ fn us104_brief_examples() {
     assert_eq!(d.span, Span::new(69, 34, 69, 35));
     assert_eq!(d.suggestion().map(|s| s.replacement.as_str()), Some("=="));
     // Example 5.
-    let src = mutate(NIM, 44, "  zone heap per heap_name { visibility: owner }");
+    let src = mutate(&NIM, 44, "  zone heap per heap_name { visibility: owner }");
     let src = mutate(&src, 62, "    choose: take, take");
     let src = mutate(&src, 79, "    when: count(taken)");
     let r = rs_dsl::check(&src);
@@ -639,7 +649,7 @@ fn us104_brief_examples() {
         Some("compare the number, for example `count(taken) > 0`")
     );
     // Example 7.
-    let r = rs_dsl::check(&mutate(WAR, 43, "    ordered: false"));
+    let r = rs_dsl::check(&mutate(&WAR, 43, "    ordered: false"));
     let d = only(&r, Code::E2016);
     assert_eq!(d.span, Span::new(66, 18, 66, 36));
     assert_eq!(d.related(), vec![Span::new(67, 20, 67, 44)]);
@@ -655,7 +665,7 @@ fn us104_brief_examples() {
         Some("change `ordered: false` to `ordered: true` in zone `battle` (line 43)")
     );
     // Example 8.
-    let r = rs_dsl::check(&mutate(WAR, 1, "dsl 1"));
+    let r = rs_dsl::check(&mutate(&WAR, 1, "dsl 1"));
     assert_eq!((r.dsl, r.game.as_deref()), (Some(1), None));
     assert_eq!(codes(&r), vec![Code::E1001]);
     // Example 9.
@@ -664,7 +674,7 @@ fn us104_brief_examples() {
     assert_eq!(d.span, Span::point(95, 51));
     assert_eq!(d.notes(), vec!["`goals` opens at line 89".to_owned()]);
     // Example 10: Windows-1250.
-    let mut bytes = mutate(WAR, 19, "  // Kolory nie maXX znaczenia w Wojnie.").into_bytes();
+    let mut bytes = mutate(&WAR, 19, "  // Kolory nie maXX znaczenia w Wojnie.").into_bytes();
     let at = bytes.windows(2).position(|w| w == b"XX").expect("XX");
     bytes.splice(at..at + 2, [0xB9u8]);
     let r = rs_dsl::check_bytes(&bytes);
@@ -673,7 +683,7 @@ fn us104_brief_examples() {
     assert_eq!(d.label.as_deref(), Some("byte 0xB9 is not UTF-8"));
     assert_eq!(r.dsl, Some(0));
     // Example 13.
-    let r = rs_dsl::check(&mutate(WAR, 34, "  zone piles per player {"));
+    let r = rs_dsl::check(&mutate(&WAR, 34, "  zone piles per player {"));
     let d = only(&r, Code::E2003);
     assert_eq!(d.span, Span::new(49, 24, 49, 28));
     assert_eq!(
@@ -682,9 +692,9 @@ fn us104_brief_examples() {
     );
     assert_eq!(d.related().len(), 6);
     // Example 14.
-    let r = rs_dsl::check(&mutate(NIM, 7, "  title: \"Nim – wersja Ździsława\";"));
+    let r = rs_dsl::check(&mutate(&NIM, 7, "  title: \"Nim – wersja Ździsława\";"));
     assert_eq!(only(&r, Code::E1014).span, Span::new(7, 34, 7, 35));
-    let r = rs_dsl::check(&mutate(WAR, 95, "\t\twhen: turns >= max_turn"));
+    let r = rs_dsl::check(&mutate(&WAR, 95, "\t\twhen: turns >= max_turn"));
     assert_eq!(codes(&r), vec![Code::E2002, Code::W2101]);
     assert_eq!(only(&r, Code::E2002).span, Span::new(95, 18, 95, 26));
     // Examples 15 and 16.
@@ -703,7 +713,7 @@ fn us104_brief_examples() {
 #[test]
 fn us104_dsl_version_as_written() {
     for (header, dsl) in [("dsl 01", Some(1)), ("dsl 0.1", None), ("dsl x", None)] {
-        let r = rs_dsl::check(&mutate(NIM, 1, header));
+        let r = rs_dsl::check(&mutate(&NIM, 1, header));
         assert_eq!(r.dsl, dsl, "{header}");
         assert_eq!(r.parse, Stage::Failed);
     }
@@ -733,7 +743,7 @@ mod no_panic {
             at in 0usize..60,
             c in prop::sample::select(vec!['a', '_', '(', ')', '1', ' ', 'z', ':', '}']),
         ) {
-            let src = if war { WAR } else { NIM };
+            let src = if war { WAR.as_str() } else { NIM.as_str() };
             let mut lines: Vec<String> = src.split('\n').map(str::to_owned).collect();
             let index = line % lines.len();
             match op {
