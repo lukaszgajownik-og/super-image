@@ -463,8 +463,9 @@ fn us202_diff_hoarding_drivers() {
     }
 }
 
-// US-202 E-2 E-4 U-5: a starved seat (it claims at once, the others hoard
-// every card) has no legal action but `pass`.
+// US-202 E-2 E-4 U-5 U-6: a starved seat (it claims at once, the others
+// hoard every card) has no legal action but `pass`; `last/3/1006` ends in a
+// stalemate (every seat passes in a row), found by the long run.
 #[test]
 fn us202_diff_starved_seat_passes() {
     if let Some(r) = run(
@@ -472,12 +473,19 @@ fn us202_diff_starved_seat_passes() {
         &[
             "split-hoard_claim-hoard/3/0..1/1000/2",
             "split-hoard_claim-hoard/4/0/1000/2",
+            "last/3/1006/1000/2",
         ],
     ) {
-        assert_agree(&r, 3);
+        assert_agree(&r, 4);
         assert!(
             r.stats["pass"].as_u64().unwrap_or(0) > 0,
             "coverage: no pass action: {}",
+            r.stats
+        );
+        assert_eq!(
+            r.stats["conditions"]["stalemate"].as_u64(),
+            Some(1),
+            "coverage: stalemate: {}",
             r.stats
         );
     }
