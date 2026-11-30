@@ -26,7 +26,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-use common::{boundaries, cargo, log, metadata, read, repo_root, run, scratch_workspace};
+use common::{
+    boundaries, cargo, log, metadata, read, reference_members, repo_root, run, scratch_workspace,
+};
 
 const CLAUDE_MD: &str = "CLAUDE.md";
 const PR_TEMPLATE: &str = ".github/pull_request_template.md";
@@ -635,6 +637,10 @@ fn us005_structure_table_lists_exactly_the_workspace_crates() {
                 .map(str::to_owned)
         })
         .collect();
+    // Reference implementations (US-202) are listed as `reference/`.
+    let reference = reference_members();
+    let members: BTreeSet<String> = members.difference(&reference).cloned().collect();
+    assert!(table.contains("| `reference/` |"), "CLAUDE.md: reference/");
     assert_eq!(listed, members, "CLAUDE.md structure table vs workspace");
 }
 
@@ -684,6 +690,10 @@ fn us005_core_crates_in_claude_md_match_cargo_metadata() {
     for f in &b.forbidden_for_core {
         assert!(text.contains(&format!("`{f}`")), "CLAUDE.md: forbidden {f}");
     }
+    // The nine crates of the PRD, plus the reference implementations
+    // (US-202), which are non-core.
+    let reference = reference_members();
+    every.retain(|c| !reference.contains(c));
     assert_eq!(every.len(), 9);
 }
 

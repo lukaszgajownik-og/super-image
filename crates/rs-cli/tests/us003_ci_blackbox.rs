@@ -218,6 +218,8 @@ fn workspace_copy(tag: &str) -> PathBuf {
         fs::copy(root.join(f), dir.join(f)).expect("copy root file");
     }
     copy_tree(&root.join("crates"), &dir.join("crates"));
+    // Workspace members outside crates/ (US-202).
+    copy_tree(&root.join("reference"), &dir.join("reference"));
     dir
 }
 
