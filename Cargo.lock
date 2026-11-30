@@ -636,6 +636,7 @@ dependencies = [
 name = "rs-engine"
 version = "0.1.0"
 dependencies = [
+ "proptest",
  "rs-dsl",
  "serde",
  "serde_json",
