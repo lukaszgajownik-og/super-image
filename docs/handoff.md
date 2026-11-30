@@ -56,6 +56,11 @@ Uwagi z review i odbioru UX US-004, do zrobienia zanim powstanie pierwsze prawdz
 
 ## US-201 / US-202 Wsiąść do Pociągu
 
+- Z US-202 (implementacja referencyjna, w weryfikacji): parametr liczby dobieranych kart — referencja przyjęła nazwę `cards_per_draw`, zakres 1..5, domyślnie 2; odkryta lokomotywa tylko jako pierwsza karta i kończy turę; każda kolejna karta podlega zasadom drugiej, `second_draw` trwa, dopóki gracz nie dobrał tylu kart, ile parametr, i `can_draw_second()` jest spełnione. US-201 zapisuje tak samo (albo kontrakt zostaje doprecyzowany przed US-203).
+- Kontrakt §3.1: liczba „4459 kroków decyzyjnych” dla partii z §5.2 nie zgadza się z sumą akcji z tabeli (2584) — do poprawy w kontrakcie.
+- US-203 nie porównuje kodów błędów dla akcji gracza niebędącego bieżącym ani szczegółów odczytu źle zbudowanego JSON akcji (§12.1) — tam implementacje mogą się różnić; porównuje listy legalnych akcji, migawki §3.12 i wynik.
+- Po końcu partii bieżący gracz i krok są przesunięte (§3.6, §16.7) — silnik musi robić tak samo, inaczej migawka po ostatniej akcji się rozjedzie.
+
 - US-203: linie `expect` z wartościami liczników w powtórkach z rozbieżności (odłożone z briefu US-108).
 - US-202 nie czyta `tests/spec/ttr_contract/` (skrypty, którymi policzono wektory kontrolne), `crates/rs-engine`, `crates/rs-dsl`, `games/ticket-to-ride`.
 
