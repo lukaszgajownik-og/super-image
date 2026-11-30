@@ -818,7 +818,7 @@ board {
 
 - `cell square` names the cell type. `width` and `height` are constant expressions ≥ 1 (`E2032`).
 - A cell is written `square(x, y)` with 1 ≤ x ≤ width and 1 ≤ y ≤ height. Out of bounds at run time is rule error `E3013`. `c.x` and `c.y` read the coordinates.
-- Adjacency is orthogonal: `square(x, y)` neighbours `square(x, y - 1)`, `square(x + 1, y)`, `square(x, y + 1)`, `square(x - 1, y)` when they exist. `neighbors(c)` lists them in canonical cell order (section 6.4), which is the order just given.
+- Adjacency is orthogonal: `square(x, y)` neighbours `square(x, y - 1)`, `square(x - 1, y)`, `square(x + 1, y)` and `square(x, y + 1)` when they exist. `neighbors(c)` lists them in canonical cell order (section 6.4, row-major), which is the order just given: the row above, then the same row from left to right, then the row below.
 
 ### 7.6 `zones`
 
@@ -1367,7 +1367,7 @@ Nothing else is state. In particular, which triggers fired is not state: it is r
 `new_game(rules, player_count, seed, overrides) -> state | error`:
 
 1. Check the player count (`E2037`) and the overrides (`E2035`, `E2036`). Fix the param values.
-2. Evaluate the constant expressions of section 6.5, in declaration order, and check the instance limits: ranges and defaults, including bounds beyond ±(2^53 − 1) (`E2014`), copies (`E2034`), number of components (`E2033`), size of action domains (`E2028`), grid sizes (`E2032`). Constant expressions use the arithmetic of section 8.2, so they can fail with `E3003` (overflow) or `E3004` (division by zero), for example `copies: total / groups` after an override `groups = 0`. `new_game` then returns that code with the location of the expression; no new code is needed, because the failure is the same arithmetic failure as during play.
+2. Evaluate the constant expressions of section 6.5, in declaration order, and check the instance limits: ranges and defaults, including bounds beyond ±(2^53 − 1) (`E2014`), copies (`E2034`), number of components (`E2033`), size of action domains (`E2028`), grid sizes (`E2032`), at most 1_048_576 cells per grid (`E2048`), at most 1_048_576 zone instances and at most 1_048_576 counter instances (`E2049`). The last two limits keep a huge `width`, `height` or `per` domain from exhausting memory; the corpus games stay far below them. Constant expressions use the arithmetic of section 8.2, so they can fail with `E3003` (overflow) or `E3004` (division by zero), for example `copies: total / groups` after an override `groups = 0`. `new_game` then returns that code with the location of the expression; no new code is needed, because the failure is the same arithmetic failure as during play.
 3. Assign component ids (section 7.4) and fill the start zones (section 7.6). Set every counter to its default.
 4. Seed the rules generator from `seed` (section 11.2). Set current player to seat 1, current step to the first step, turns to 0, outcome to none.
 5. Run `setup` (section 7.7) as one unit of execution, with triggers. A rule error here fails `new_game`.
@@ -1392,7 +1392,7 @@ Example: Nim with default params in its first turn offers, in this order, `take(
 
 `apply(state, action) -> state | rule error`:
 
-1. If the game is over: `E3008`. If the action is malformed (unknown name, missing, extra or ill-typed arguments, see section 12.1): `E3012`. If it is not in `legal_actions(state, action.player)`: `E3007`. An implementation may check legality directly with the rules of section 10.3 instead of building the whole list.
+1. If the game is over: `E3008`. If the action is malformed (unknown name, missing, extra or ill-typed arguments, see section 12.1): `E3012`. If it is not in `legal_actions(state, action.player)`: `E3007`; this includes a well-formed action of a seat outside 1 to n, or of a seat that is not the current player. Legality is checked for this candidate only, with the rules of section 10.3 (the current step's `choose` list, or its `otherwise` action when no candidate of the list is legal, then `require` and the cost on a copy), as one unit of execution; the other candidates are not evaluated, so a rule error that only another candidate would raise does not stop `apply`. Implementations must check it this way, so that the engine and the reference implementation fail on the same actions.
 2. Run the `cost` statements, then the `effect` statements, as one unit of execution with triggers (section 10.5). `actor` is `action.player`.
 3. Advance the turn (section 10.10). Without step guards this is: if the current step is the last step, `turns` grows by one, the current player becomes the next seat and the current step becomes the first one; otherwise the current step becomes the next one.
 4. Check end conditions in instance order. The first one whose `when` holds ends the game: if its outcome is `by_score`, run `scoring.final` (in the same unit, without triggers), then set the outcome (section 12.3). If none holds and step 3 started a turn that cannot start, fail with `E3016` (section 10.10).
@@ -1410,7 +1410,7 @@ After each primitive statement S completes, in any block of a unit except `final
 2. For each collected instance in that order: if it has already fired in this unit, skip it; otherwise evaluate its `when` guard (if any) now; if it is `true` (or absent), mark the instance as fired and run its effect immediately, depth-first. Statements inside that effect check triggers in the same way.
 3. Then the statement after S runs.
 
-A trigger whose guard is `false` is not marked and may fire later in the same unit. Because each instance fires at most once per unit, a chain of triggers is at most as long as the number of trigger instances.
+A trigger whose guard is `false` is not marked and may fire later in the same unit. Because each instance fires at most once per unit, a chain of triggers is at most as long as the number of trigger instances. That can be thousands (a trigger `per` cell of a large grid), so an implementation must run a chain of any such length without failing for lack of stack (N-8): it keeps the pending statements of the interrupted blocks on an explicit stack of its own instead of nesting calls, as the engine does. A chain has no other limit than the step budget (section 10.8).
 
 `turn_end` triggers (US-207) are collected once, at the end of a turn (section 10.10, step 2b): all `turn_end` instances, in instance order. Each is then handled as in step 2 above, with the same set of fired instances, so a trigger that already fired in this unit is skipped. Their effects check `emptied` triggers after each primitive statement as usual.
 
@@ -1583,9 +1583,9 @@ These shapes are shared by the engine, the reference implementation, replays (US
 - `args`: one key per parameter, in declaration order; `{}` for an action without parameters. All parameters must be present and no others (`E3012`).
 - Values: `int` as a JSON number; `bool` as `true`/`false`; enum, node and edge values as their name in a string; `player` as the seat number; a cell as `{"x": 3, "y": 1}`.
 
-The canonical text form of an action, used in logs, replays and reports, is the name followed by its arguments in declaration order: `take(which: left, amount: 2)`, `flip`. A log line puts the seat in front: `seat 1: take(which: left, amount: 2)`.
+The canonical text form of an action, used in logs, replays and reports, is the name followed by its arguments in declaration order: `take(which: left, amount: 2)`, `flip`. Values are written as in the JSON form, except that enum, node and edge values have no quotes and a cell is `(x, y)`: `place(spot: (3, 1))`. A log line puts the seat in front: `seat 1: take(which: left, amount: 2)`.
 
-An `int` argument outside the range of its parameter type (for example `amount: 7` when the type is `int 1 to max_take` with `max_take = 3`) is malformed, `E3012`, like an argument of the wrong type: the range is part of the type. A well-formed action whose `require` is false or whose cost cannot be paid in this state is `E3007`.
+An `int` argument outside the range of its parameter type (for example `amount: 7` when the type is `int 1 to max_take` with `max_take = 3`) is malformed, `E3012`, like an argument of the wrong type: the range is part of the type. A well-formed action whose `require` is false or whose cost cannot be paid in this state is `E3007`, and so is a well-formed action of a seat outside 1 to n: the seat is not part of the action's type.
 
 Two actions are equal when player, name and all arguments are equal.
 
@@ -1650,7 +1650,7 @@ The canonical form of a game is its AST in JSON (D-5). The text syntax is its re
 - Names are strings. Integers are JSON numbers (literals are limited to 2^53 − 1, section 3.8). Strings and doc texts are JSON strings after unescaping.
 - The AST is syntactic: names are not resolved. `heap(which)` is a call node whether `heap` is a zone, a counter or a function; the validator resolves it.
 - Every node may carry `"span": {"line", "column", "end_line", "end_column"}` (1-based, end exclusive, columns in Unicode scalar values). The parser writes it on every object except the root, maps and trivia entries: declarations and sections from their keyword to the closing `}`, statements, expressions, types, fields, zone refs, `@assume` entries and the other small objects of section 13.3. A reader must accept an AST without spans. Two ASTs are **equal** when they are equal after removing every `span`. This is the equality in `parse(format(x)) == parse(x)` (US-103).
-- **Depth.** The nesting limit of section 4.4 bounds the JSON too: the JSON of every AST the parser accepts is at most 90 levels of objects and arrays deep (nested `if`s are the deepest, 4 levels of JSON each). A reader that accepts 128 levels, the default limit of serde_json, reads every such AST; a reader must not need more than that, and a tool that writes an AST by other means than the parser keeps to the same limit.
+- **Depth.** The nesting limit of section 4.4 bounds the JSON too: the JSON of every AST the parser accepts is at most 90 levels of objects and arrays deep (nested `if`s are the deepest, 4 levels of JSON each). A reader that accepts 128 levels, the default limit of serde_json, reads every such AST; a reader must not need more than that, and a tool that writes an AST by other means than the parser keeps to the same limit. The engine reads such ASTs too: when it compiles the rules it rejects an AST with more than 128 nested blocks and expressions (each statement and each expression node counts one level) with `E1038`, so that its recursive reading of expressions stays within a 1 MiB stack; every AST within the limit of section 4.4 is far below it.
 
 **Trivia.** Everything the formatter needs to reproduce a canonical file byte for byte is in the AST and part of equality. A *trivia object* has these fields:
 
@@ -1970,6 +1970,8 @@ The help texts are the typical `= help:` lines (US-004 format). Where the fix de
 | `E2045` | edge field named `a` or `b` | `a` and `b` are the end nodes of an edge; rename the field |
 | `E2046` | `move x to z` with a component of unknown origin | `x` must be `top(z)`, `at(z, i)`, the variable of a `for` loop over a zone, or a local bound by `let` to one of these; to move a number of components write `move N from <zone> to <zone>` (`from` is missing) |
 | `E2047` | repeating step without `when:` | add `when:` with the condition under which the step repeats, or remove `repeat: true` |
+| `E2048` | grid with more than 1_048_576 cells | make `width` × `height` at most 1_048_576 for these params |
+| `E2049` | more than 1_048_576 zone instances or counter instances | use fewer or smaller `per` domains for these params |
 | `W2101` | unresolved assumption | confirm it by deleting the `@assume` line, or change the rule below it |
 | `W2102` | unused declaration | use `<name>` or remove it |
 | `W2103` | condition is always false, the action can never be legal | check the condition and the param defaults |
@@ -2586,3 +2588,4 @@ Change log:
 | 0 | US-101 | First version |
 | 0 | US-102 | `E1038` and the nesting limit of 20 levels of section 4.4, the same for every construct; the depth contract of section 13.1. Rulings on the first error: `}` where an item's line must end is `E1010`, a second item in a one-line block `E1035`, `@` without a name `E1029` (sections 3.3, 3.5). Section 13: edges are nodes with `doc` and trivia, `end_comments` of `if` live in its branches, comments without a place of their own go to `comments`, `blank_line_before` is fixed to `false` for first items and sections, spans on every object, absent required sections are `null`. The JSON Schema is `crates/rs-dsl/schema/ast.schema.json` |
 | 0 | US-207 | Constructs for Ticket to Ride (section 18.1): tables; cards with `faces`; copies per face; edge fields and `parallel`; step `when:`, `repeat:`, `otherwise:`; `procedures` and `do`; the `turn_end` event; component patterns in `move` and `count`; `at` and `move x to z`; zones as sets; comprehension filters; `connected` and `longest_trail`. Outcome, visibility, event and order words became contextual values. Codes `E1039` – `E1041`, `E2040` – `E2047`, `E3014` – `E3017`; `E1034` also covers procedures. AST: section 13.4. The parser code between `E1037` and `E1039` belongs to US-102 (nesting too deep). Fix round: end conditions before a turn that cannot start (`E3016`, section 10.10); filters and the step budget (sections 8.5, 10.8); the sketch moved to `games/rail-sketch/rail_sketch.rsm`; canonical choices (section 3.10); `do name()` is `E1034`; `emptied` without a zone is `E2038` |
+| 0 | US-106 | The engine: `apply` checks the legality of its own candidate only, and a seat outside 1 to n is `E3007` (section 10.4, 12.1); text form of a cell `(x, y)` (12.1); chains of triggers of any length without a stack limit (10.5); instance limits `E2048`, `E2049` (10.2, 15.2); the engine's nesting limit for ASTs from other sources (13.1); the order of `neighbors` of a cell is row-major, as section 6.4 says (7.5) |
