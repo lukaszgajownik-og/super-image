@@ -243,6 +243,13 @@ fn is_word_char(c: char) -> bool {
     c.is_ascii_alphanumeric() || c == '_' || (!c.is_ascii() && c.is_alphabetic())
 }
 
+/// The text of a comment or doc comment line without a final `\r`
+/// (sections 3.1 and 13.1): CRLF is a line end, so a `\r` before it, as in
+/// a line that ends `\r\r\n`, is not part of the text.
+fn comment_text(text: &str) -> &str {
+    text.trim_end_matches('\r')
+}
+
 /// A `///` doc comment line: exactly three slashes (section 3.4).
 fn is_doc_line(stripped: &str) -> bool {
     stripped.starts_with("///") && !stripped.starts_with("////")
@@ -483,6 +490,7 @@ fn lex_line(lx: &mut Lexer, line: &str, number: u32) -> Result<Option<String>, D
     if is_doc_line(stripped) {
         let body = stripped.get(3..).unwrap_or("");
         let body = body.strip_prefix(' ').unwrap_or(body);
+        let body = comment_text(body);
         let span = Span::new(
             number,
             cur.col,
@@ -515,8 +523,18 @@ fn lex_line(lx: &mut Lexer, line: &str, number: u32) -> Result<Option<String>, D
             continue;
         }
         let col = cur.col;
+        if is_doc_line(cur.rest) {
+            // Section 3.4: a doc comment stands on its own line.
+            return Err(Diagnostic::new(
+                Code::E1031,
+                cur.span_len(cur.rest.chars().count()),
+                "doc comment after code",
+            )
+            .label("`///` starts a doc comment only on its own line")
+            .help("use `//` for a comment after code"));
+        }
         if cur.starts_with("//") {
-            let text = cur.rest.get(2..).unwrap_or("").to_owned();
+            let text = comment_text(cur.rest.get(2..).unwrap_or("")).to_owned();
             return Ok(Some(text));
         }
         if cur.starts_with("/*") {

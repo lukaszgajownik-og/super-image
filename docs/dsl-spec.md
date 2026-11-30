@@ -138,7 +138,7 @@ goal fair_start: win_rate(seat: 1) <= 55%
 - One file is one game. There is no include, import, macro or template (D-11, report hash R-5).
 - Extension `.rsm`, for example `games/nim/nim.rsm`.
 - Encoding UTF-8. A byte order mark at the start is accepted and ignored. Invalid UTF-8 is error `E1003`.
-- Line ends are LF. CRLF is accepted and read as LF. The formatter writes LF and a final newline.
+- Line ends are LF. CRLF is accepted and read as LF. The formatter writes LF and a final newline. A `\r` that ends the text of a comment or doc comment line is not part of the text (as in a line that ends `\r\r\n`, or a last line that ends with `\r`), so the formatter never writes a `\r`.
 - Tabs and spaces are both whitespace. The formatter indents with two spaces and writes no tabs.
 - Non-ASCII characters may appear only inside comments, doc comments and string literals.
 
@@ -171,6 +171,7 @@ dsl 0
 - `//` starts a comment that runs to the end of the line. It may stand on its own line or after code. Comments are not part of the game, but the AST keeps them so the formatter does not lose them (section 13).
 - `///` (exactly three slashes, then a non-slash or end of line) on its own line is a doc comment. Consecutive doc comment lines form one doc text: the text after `/// ` (or after `///` if no space follows) joined with `\n`. A doc comment belongs to the declaration directly below it and is part of the AST. `explain` (T-5) and the report show it.
 - `////` and more slashes start an ordinary comment.
+- `///` after code on the same line (`count: 2  /// two`, `enum e { a, /// x`, `}  /// done`) is `E1031`, with help `use `//` for a comment after code`. Such a comment could not keep its place: where it has none of its own (section 13.1) the formatter writes it on a line of its own, where it would become a doc comment.
 - A doc comment must be directly followed by its declaration. A doc comment above anything else (a statement, a property, a section other than `game`), at the end of a block, or separated from its declaration by a blank line or a comment line is `E1031`. Blocks such as `require`, `cost`, `effect` and `final` are not declarations, so they take `//` comments only; `explain` describes them from their statements. Doc comments are written in English.
 - `/* */` comments do not exist. `/*` is `E1032`.
 
@@ -262,19 +263,24 @@ How the lexer reads a word that starts with a digit, in this order: digits direc
 
 ### 3.10 Canonical form
 
-The formatter (US-103) writes exactly one text for each AST. The rules, so that examples, the translator and hand edits agree:
+The formatter (US-103) writes exactly one text for each AST. For an AST from the parser, `parse(format(x)) == parse(x)` (equality of section 13.1) and `format(format(x)) == format(x)`. The rules, so that examples, the translator and hand edits agree:
 
-- Two spaces of indentation per block level. No trailing whitespace. File ends with one newline.
-- The header `dsl 0` is the first line, followed by one blank line. Sections are separated by one blank line.
-- One space around binary operators, after `:` and `,`, around `{` that opens a block, and inside a one-line block (`{ visibility: public }`). No space inside parentheses.
-- A trailing `//` comment is separated from the code by two spaces.
-- **One-line blocks.** A block is written on one line when all of these hold: it is not a section block; it is not a statement block (`setup`, `cost`, `effect`, `final`, `if`, `else`, `for`, `procedure`); it has exactly one item; that item is itself written on one line (a nested block or a list broken over lines makes the outer block multi-line too); that item has no doc comment, annotation or comment; and the line fits in 100 columns. Otherwise the block has one item per line. So `zone taken { visibility: public }` and `require { count(heap(which)) >= amount }` are one line, but `effect { ... }` with one statement is always three lines.
-- **Lists** (enum values, node names, card and edge fields, action, procedure and table parameters, `choose:`, `rank_by:`) are on one line when it fits in 100 columns. Otherwise each element is on its own line, indented one level, with a trailing comma (inside `{ }` and `( )`), or with the line broken after commas (`choose:`, `rank_by:`).
+- Two spaces of indentation per block level. No trailing whitespace, except inside the text of a comment or doc comment, which the AST keeps verbatim (section 13.1). File ends with one newline.
+- The header `dsl 0` is the first line (after the `//` comments above it, if any), followed by one blank line. Sections are separated by one blank line. Comments after the last section follow it after one blank line.
+- One space around binary operators, after `:` and `,`, around `{` that opens a block, and inside a one-line block (`{ visibility: public }`). No space inside parentheses. No space after unary `-`; one space after `not`.
+- A trailing `//` comment is separated from the code by two spaces. It stands on the item's line; for an item that opens a multi-line block, after its `{`; when a list in the item's first line is broken (see below), on the last line of the list (`) {`, `}` or the last name), because a line end after `(` or `,` is not a token and a comment there would have no place of its own (section 13.1).
+- Above an item, in this order: one blank line if `blank_line_before`, its `//` comments, its doc comment (`/// text`, or `///` for an empty line), its `@assume` lines. Comments without a place of their own are among the `//` comments (section 13.1).
+- **Width.** A line fits when it takes at most 100 columns, indentation included. Columns count Unicode scalar values (section 1). Comments do not count: the formatter never moves or breaks anything because of a comment's length.
+- **One-line blocks.** A block is written on one line when all of these hold: it is not a section block; it is not a statement block (`setup`, `cost`, `effect`, `final`, `if`, `else`, `for`, `procedure`); it has exactly one item; that item is itself written on one line (a nested block or a list broken over lines makes the outer block multi-line too); that item has no doc comment, annotation or comment; the block has no comment before its `}`; and the line fits. Otherwise the block has one item per line. So `zone taken { visibility: public }` and `require { count(heap(which)) >= amount }` are one line, but `effect { ... }` with one statement is always three lines.
+- **Lists** (enum values, node names, card and edge fields, action, procedure and table parameters, `choose:`, `rank_by:`) are on one line when that line fits, with what follows the list on it (` {` of a block). Otherwise each element is on its own line, indented one level, with a trailing comma (inside `{ }` and `( )`), or with the line broken after commas (`choose:`, `rank_by:`): the first name stays after `choose:`, each further one is on its own line one level deeper.
 - A trailing comma in a one-line list is removed.
-- **Canonical choices.** Where two forms mean the same, examples and the translator use the first: `move 1 from z to b` rather than `move top(z) to b`; `top(z)` rather than `at(z, 1)` for an ordered zone; `count(z, k(v))` rather than `count(x for x in z if ...)` for components of one face; `count(s)` rather than a filter that is always true; `all(b for x in s if c)` rather than `all(not c or b for x in s)`. The formatter does not rewrite one into the other: it keeps the AST.
-- **Rows** (a row of `faces`, an edge, a table row) are one line each, values separated by `, ` and a table key from its value by `: `. A row longer than 100 columns breaks after a comma, the continuation indented one level.
-- A boolean property whose value is its default is not written (`ordered: false`, `repeat: false`): the AST stores only the bool, not whether it was written. Other properties with defaults keep what is written: `copies: 1` stays, because the AST holds the expression (`null` when `copies` is absent).
-- Empty sections are removed. Empty `cost` or `effect` blocks are removed.
+- **Expressions are never broken.** An expression, a type or a zone reference stays on the line of its item even when the line is longer than 100 columns, and a line break that the source has inside parentheses or after a comma of a call is removed. A rule that does not fit reads better split into `let` statements, a procedure or a table than broken across lines.
+- **Integer literals** from 1_000 up are written with `_` between groups of three digits counted from the right (`1_000`, `100_000`, `9_007_199_254_740_991`); smaller ones have no `_` (`999`). The AST holds only the value (section 13.3), so `2000` and `2_0_00` become `2_000`. The same holds for percentages and percentage points in goals.
+- **Strings** (`title:`, `@assume`) are written with the escapes of section 3.8, `\"`, `\\` and `\n`, and every other character as it is.
+- **Canonical choices.** Where two forms mean the same, examples and the translator use the first: `move 1 from z to b` rather than `move top(z) to b`; `top(z)` rather than `at(z, 1)` for an ordered zone; `count(z, k(v))` rather than `count(x for x in z if ...)` for components of one face; `count(s)` rather than a filter that is always true; `all(b for x in s if c)` rather than `all(not c or b for x in s)`. The formatter does not rewrite one into the other: it keeps the AST, parentheses included (`paren` nodes, section 13.3). For an AST that was not produced by the parser and lacks parentheses that the precedence of section 4.4 needs, it adds them, so the text keeps the meaning of the tree.
+- **Rows** (a row of `faces`, an edge, a table row) are one line each, values separated by `, ` and a table key from its value by `: `. A row longer than 100 columns breaks after a comma, the continuation indented one level; each line takes as many values as fit.
+- A boolean property whose value is its default is not written (`ordered: false`, `repeat: false`): the AST stores only the bool, not whether it was written. It is written when it has trivia (a blank line before it, a comment or `@assume`, an entry of `property_trivia`), which would be lost otherwise. Other properties with defaults keep what is written: `copies: 1` stays, because the AST holds the expression (`null` when `copies` is absent). `count: 2 to 2` is written `count: 2`.
+- Empty sections are removed, unless they have trivia (a comment, `@assume` or trailing comment, an entry of `section_trivia`): the AST of an empty section is the same as of an absent one. An empty `require` block without trivia (a comment, `@assume` or comment before its `}`) is removed for the same reason; the parser then treats the block after it as the first item of the action (section 13.1), so its blank line goes too. Empty `cost`, `effect` and `final` blocks are kept, written over two lines (`effect {` and `}`): the AST tells an empty block (`[]`) from an absent one (`null`).
 
 ## 4. Grammar
 
@@ -303,7 +309,7 @@ block(X)     ::= "{" NL+ ( prefix X NL+ )* "}"      (* multi-line *)
                | "{" X "}"                           (* one line, exactly one item, no prefix *)
 ```
 
-`block(X)` is a block whose items are `X`. A `DOC` in a prefix is allowed only when the item is a declaration (section 3.4). There is no empty one-line block: `{}` and `{ }` are `E1010`, with help `put `}` on its own line, or remove the empty block`. An empty block is written over two lines (`invariants {` and `}`); the grammar allows it, section 5.2 decides whether a block may be empty, and the formatter removes empty sections and empty `cost` and `effect` blocks. Items inside one block may be in any grammatical order; the required order is checked afterwards (`E1028`, section 5.2).
+`block(X)` is a block whose items are `X`. A `DOC` in a prefix is allowed only when the item is a declaration (section 3.4). There is no empty one-line block: `{}` and `{ }` are `E1010`, with help `put `}` on its own line, or remove the empty block`. An empty block is written over two lines (`invariants {` and `}`); the grammar allows it, section 5.2 decides whether a block may be empty, and the formatter removes empty sections and empty `require` blocks without comments and keeps empty `cost`, `effect` and `final` blocks (section 3.10). Items inside one block may be in any grammatical order; the required order is checked afterwards (`E1028`, section 5.2).
 
 ### 4.2 File and sections
 
@@ -481,7 +487,7 @@ goal_value    ::= "-"? ( INT | PERCENT | PP )
 
 ### 5.1 Sections
 
-Sections appear in this fixed order. Each appears at most once (`E1023`). An unknown word at top level is `E1024`. A section out of order is `E1022` with help naming where it belongs ("move `params` above `players`"). Empty sections are allowed by the parser when written over two lines (`invariants {` and `}` on its own line; `invariants {}` is `E1010`, section 4.1) and removed by the formatter.
+Sections appear in this fixed order. Each appears at most once (`E1023`). An unknown word at top level is `E1024`. A section out of order is `E1022` with help naming where it belongs ("move `params` above `players`"). Empty sections are allowed by the parser when written over two lines (`invariants {` and `}` on its own line; `invariants {}` is `E1010`, section 4.1) and removed by the formatter unless a comment is attached to them (section 3.10).
 
 | # | Section | Required | Content |
 |---|---|---|---|
@@ -1657,9 +1663,9 @@ The canonical form of a game is its AST in JSON (D-5). The text syntax is its re
 | Field | Content |
 |---|---|
 | `assume` | list of `{"id", "text"}`, the `@assume` lines above the item |
-| `comments` | list of `//` comments on the lines directly above the item (after its doc comment and annotations are taken out); each entry is the text after `//`, verbatim |
+| `comments` | list of `//` comments on the lines directly above the item (after its doc comment and annotations are taken out); each entry is the text after `//`, verbatim, without a final `\r` (section 3.1) |
 | `trailing_comment` | text after `//` of a comment at the end of the item's first line, or `null`; for an item that opens a multi-line block, the comment after its `{` |
-| `blank_line_before` | `true` if one or more blank lines separate the item from the item before it; always `false` for the first item of a block and for sections (see below) |
+| `blank_line_before` | `true` if one or more blank lines separate the item from the item before it; always `false` for the first item of a block and for sections (see below). An empty `require` block without trivia is not in the AST (section 13.3), so it is not an item here: the block after it is the first item |
 | `end_comments` | only for items that open a block: `//` comments after the last item of the block, before `}` |
 
 Where trivia live:
@@ -1907,7 +1913,7 @@ The help texts are the typical `= help:` lines (US-004 format). Where the fix de
 | `E1028` | block item out of order (for example `cost` before `require`) | move `<item>` above `<item>`; the order is <order of section 5.2> |
 | `E1029` | malformed `@assume`, or `@assume` not directly above an item | write `@assume A1 "text"` directly above the line it is about |
 | `E1030` | unknown annotation | the only annotation is `@assume`; use `//` for notes |
-| `E1031` | doc comment not followed by a declaration | use `//`, or move the `///` lines directly above a declaration |
+| `E1031` | doc comment not followed by a declaration, or after code | use `//`, or move the `///` lines directly above a declaration; after code: use `//` for a comment after code |
 | `E1032` | block comments are not supported | use `//` on each line |
 | `E1033` | `roll` inside an expression | write `let x = roll A to B` on its own line and use `x` |
 | `E1034` | empty parentheses after an action or procedure name, also in `do` | remove `()` |
@@ -2586,3 +2592,4 @@ Change log:
 | 0 | US-101 | First version |
 | 0 | US-102 | `E1038` and the nesting limit of 20 levels of section 4.4, the same for every construct; the depth contract of section 13.1. Rulings on the first error: `}` where an item's line must end is `E1010`, a second item in a one-line block `E1035`, `@` without a name `E1029` (sections 3.3, 3.5). Section 13: edges are nodes with `doc` and trivia, `end_comments` of `if` live in its branches, comments without a place of their own go to `comments`, `blank_line_before` is fixed to `false` for first items and sections, spans on every object, absent required sections are `null`. The JSON Schema is `crates/rs-dsl/schema/ast.schema.json` |
 | 0 | US-207 | Constructs for Ticket to Ride (section 18.1): tables; cards with `faces`; copies per face; edge fields and `parallel`; step `when:`, `repeat:`, `otherwise:`; `procedures` and `do`; the `turn_end` event; component patterns in `move` and `count`; `at` and `move x to z`; zones as sets; comprehension filters; `connected` and `longest_trail`. Outcome, visibility, event and order words became contextual values. Codes `E1039` – `E1041`, `E2040` – `E2047`, `E3014` – `E3017`; `E1034` also covers procedures. AST: section 13.4. The parser code between `E1037` and `E1039` belongs to US-102 (nesting too deep). Fix round: end conditions before a turn that cannot start (`E3016`, section 10.10); filters and the step budget (sections 8.5, 10.8); the sketch moved to `games/rail-sketch/rail_sketch.rsm`; canonical choices (section 3.10); `do name()` is `E1034`; `emptied` without a zone is `E2038` |
+| 0 | US-103 | Formatter rulings in section 3.10: expressions are never broken (a line may exceed 100 columns), integer literals from 1_000 up are grouped by three with `_`, comments do not count towards the width, where a trailing comment goes when a list is broken, the order of the lines above an item; empty `cost`, `effect` and `final` blocks are kept and an empty section or `ordered: false` with trivia is kept, so that `parse(format(x)) == parse(x)` holds (previously these blocks were removed). Fix round: `///` after code is `E1031` (section 3.4); a final `\r` is not part of a comment's text (sections 3.1, 13.1); an empty `require` without trivia does not count as the first item for `blank_line_before` (section 13.1) |
