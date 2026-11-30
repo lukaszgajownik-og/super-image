@@ -1,8 +1,10 @@
-//! Helpers shared by the tester's US-102 tests (`us102_t_*.rs`). Written
-//! from the public API of rs-dsl, the JSON Schema in `schema/` and
-//! `docs/dsl-spec.md` only.
+//! Helpers shared by the tester's US-102 and US-103 tests (`us102_t_*.rs`,
+//! `us103_t_*.rs`). Written from the public API of rs-dsl, the JSON Schema in
+//! `schema/` and `docs/dsl-spec.md` only.
 
 #![allow(dead_code, reason = "each test crate uses a different part")]
+
+pub mod gen103;
 
 use std::sync::OnceLock;
 
