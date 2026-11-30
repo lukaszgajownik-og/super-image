@@ -19,11 +19,11 @@ Aktualizuje orkiestrator po każdym merge'u. Statusy: `todo`, `w toku`, `review`
 | US-004 | Pusty CLI | M0 Szkielet | zrobione | m0-skeleton | 1 runda poprawek (6 błędów testera), APPROVE, UX ACCEPT |
 | US-005 | CLAUDE.md i zasady pracy agentów | M0 Szkielet | zrobione | m0-skeleton | APPROVE, PASS, 0 rund |
 | US-101 | Specyfikacja DSL v0 | M1 DSL i silnik | zrobione | m1-dsl-engine | 1 runda poprawek (1 blocker, 3 major), potwierdzone przez review, testy i UX |
-| US-102 | Parser i AST w JSON | M1 DSL i silnik | w toku | us-102 | Implementer |
-| US-103 | Formatter | M1 DSL i silnik | todo | | |
-| US-104 | Walidacja statyczna i komunikaty błędów | M1 DSL i silnik | w toku | ux-us-104 | Brief UX |
+| US-102 | Parser i AST w JSON | M1 DSL i silnik | zrobione | m1-dsl-engine | 1 runda poprawek (stos na Windows, JSON, trivia, kody); MAX_DEPTH 20 |
+| US-103 | Formatter | M1 DSL i silnik | w toku | us-103 | Implementer |
+| US-104 | Walidacja statyczna i komunikaty błędów | M1 DSL i silnik | w toku | us-104 | Brief UX gotowy, Implementer |
 | US-105 | Parametry nazwane | M1 DSL i silnik | todo | | |
-| US-106 | API maszyny stanów | M1 DSL i silnik | todo | | |
+| US-106 | API maszyny stanów | M1 DSL i silnik | w toku | us-106 | Implementer |
 | US-107 | Determinizm i losowość z ziarnem | M1 DSL i silnik | todo | | |
 | US-108 | Serializacja stanu i powtórki | M1 DSL i silnik | todo | | |
 | US-109 | Obserwacje z widocznością | M1 DSL i silnik | todo | | |
