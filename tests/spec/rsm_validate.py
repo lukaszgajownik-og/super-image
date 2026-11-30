@@ -264,6 +264,158 @@ def calls_in(stmts, names):
     return [n for n in out if n in names]
 
 
+def value_types(ast):
+    """Global value names -> their type: enum values, nodes, edges."""
+    out = {}
+    for c in ast["components"]:
+        if c["node"] == "enum":
+            for v in c["values"]:
+                out[v] = c["name"]
+    for b in ast["board"]:
+        if b["node"] == "graph":
+            for n in b["nodes"]:
+                for v in n["values"]:
+                    out[v] = n["name"]
+            for t in b["edges"]:
+                for x in t["edges"]:
+                    out[x["name"]] = t["name"]
+    return out
+
+
+INT_CALLS = ("count", "sum", "seat", "min", "max", "longest_trail")
+BOOL_CALLS = ("all", "any", "connected", "adjacent")
+
+
+def expr_type(e, values):
+    """A shallow type of an expression (section 6.3), or None if unknown.
+    Enough for the checks below; it is not the type checker of US-104."""
+    k = e["node"]
+    if k == "int":
+        return "int"
+    if k == "bool":
+        return "bool"
+    if k == "paren":
+        return expr_type(e["expr"], values)
+    if k == "unary":
+        return "bool" if e["op"] == "not" else "int"
+    if k == "binary":
+        if e["op"] in ("+", "-", "*", "/", "mod"):
+            return "int"
+        return "bool"
+    if k == "in_range":
+        return "bool"
+    if k == "name":
+        if e["name"] == "turns":
+            return "int"
+        return values.get(e["name"])
+    if k in ("call", "comprehension"):
+        if e["callee"] in INT_CALLS:
+            return "int"
+        if e["callee"] in BOOL_CALLS:
+            return "bool"
+    return None
+
+
+def field_type_name(typ):
+    if typ["node"] == "int_type":
+        return "int"
+    if typ["node"] == "bool_type":
+        return "bool"
+    return typ["name"]
+
+
+def type_checks(ast, out):
+    """US-207 fix round: the E2008, E2009, E2010, E2021, E2038 and E2041
+    cases of section 14.1 that a shallow type is enough for."""
+    values = value_types(ast)
+    edge_types = {t["name"]: t for b in ast["board"] if b["node"] == "graph" for t in b["edges"]}
+    kinds = {c["name"]: c for c in ast["components"] if c["node"] in ("token", "card")}
+    tables = {c["name"]: c for c in ast["components"] if c["node"] == "table"}
+    # Step guards are bool (14.1 Turn).
+    for st in (ast["turn"] or {"steps": []})["steps"]:
+        if st.get("when") is not None and expr_type(st["when"], values) not in (None, "bool"):
+            out.append(("E2008", "the guard of step `%s` is not `bool`" % st["name"]))
+    # Pattern values and `faces` values have the field types (8.6, 7.4).
+    def check_values(where, fields, args):
+        for f, a in zip(fields, args):
+            want, got = field_type_name(f["type"]), expr_type(a, values)
+            if got is not None and got != want:
+                out.append(("E2008", "%s: `%s` is `%s`, found `%s`" % (where, f["name"], want, got)))
+
+    def pattern_values(e):
+        if e["node"] == "call" and e["callee"] == "count" and len(e["args"]) == 2:
+            pat = e["args"][1]
+            if pat["node"] == "call" and pat["callee"] in kinds:
+                check_values("pattern `%s`" % pat["callee"], kinds[pat["callee"]].get("fields") or [], pat["args"])
+        if e["node"] == "move" and e.get("pattern") and e["pattern"]["node"] == "call" \
+                and e["pattern"]["callee"] in kinds:
+            pat = e["pattern"]
+            check_values("pattern `%s`" % pat["callee"], kinds[pat["callee"]].get("fields") or [], pat["args"])
+        if e["node"] == "comprehension" and e["callee"] in ("connected", "longest_trail"):
+            over = e["over"]
+            ok = (over["node"] == "name" and over["name"] in edge_types) or \
+                 (over["node"] == "call" and over["callee"] == "parallel")
+            if not ok:
+                out.append(("E2008", "`%s` needs a set of edges of one edge type" % e["callee"]))
+    walk_expr(ast, pattern_values)
+    for c in kinds.values():
+        for r in c.get("faces") or []:
+            check_values("a face of `%s`" % c["name"], c["fields"], r["values"])
+    # Events (7.10): `emptied` needs a zone, `turn_end` takes none.
+    for t in ast["triggers"]:
+        ev = t["on"]
+        if ev["event"] == "emptied" and ev["zone"] is None:
+            out.append(("E2038", "`emptied` needs a zone instance in trigger `%s`" % t["name"]))
+        if ev["event"] == "turn_end" and ev["zone"] is not None:
+            out.append(("E2009", "`turn_end` takes no argument in trigger `%s`" % t["name"]))
+    # `final` takes no move of any form (7.12).
+    if ast["scoring"]:
+        def in_final(st):
+            if st["node"] in ("move", "move_one", "deal", "shuffle", "let_roll"):
+                out.append(("E2021", "`%s` is not allowed in `final`" % st["node"]))
+        walk_statements(ast["scoring"]["final"], in_final)
+    # Tables do not reach themselves (E2041, 6.5).
+    graph = {}
+    for name, t in tables.items():
+        used = set()
+
+        def calls(e, used=used):
+            if e["node"] == "call" and e["callee"] in tables:
+                used.add(e["callee"])
+        walk_expr([r["value"] for r in t["rows"]], calls)
+        graph[name] = used
+
+    def reaches(a, b, seen=()):
+        return any(n == b or (n not in seen and reaches(n, b, seen + (n,))) for n in graph.get(a, ()))
+
+    for name in tables:
+        if reaches(name, name):
+            out.append(("E2041", "table `%s` reaches itself through its rows" % name))
+    # Edge fields (E2010): parameters and comprehension variables of an edge type.
+    def edge_fields(tname):
+        return {"a", "b"} | {f["name"] for f in edge_types[tname].get("fields", [])}
+
+    def attr_checks(scope, edge_vars):
+        def f(e):
+            if e["node"] == "attr" and e["object"]["node"] == "name" and e["object"]["name"] in edge_vars:
+                tname = edge_vars[e["object"]["name"]]
+                if e["attr"] not in edge_fields(tname):
+                    out.append(("E2010", "edge type `%s` has no field `%s`" % (tname, e["attr"])))
+        walk_expr(scope, f)
+
+    for key in ("actions", "procedures"):
+        for a in ast[key]:
+            ev = {p["name"]: p["type"]["name"] for p in a["params"]
+                  if p["type"]["node"] == "named_type" and p["type"]["name"] in edge_types}
+            if ev:
+                attr_checks(a, ev)
+
+    def comp_vars(e):
+        if e["node"] == "comprehension" and e["over"]["node"] == "name" and e["over"]["name"] in edge_types:
+            attr_checks([e["body"], e["filter"]] if e["filter"] else [e["body"]], {e["var"]: e["over"]["name"]})
+    walk_expr(ast, comp_vars)
+
+
 def procedure_checks(ast, out):
     procs = {p["name"]: p for p in ast["procedures"]}
     graph = {n: calls_in(p["body"], procs) for n, p in procs.items()}
@@ -541,6 +693,7 @@ def validate(ast, assume_ids=()):
                                 % (x["name"], len(x["values"]), t["name"], len(t["fields"]))))
     table_checks(ast, out)
     procedure_checks(ast, out)
+    type_checks(ast, out)
     # E2030
     ids = list(assume_ids)
     for i in set(ids):

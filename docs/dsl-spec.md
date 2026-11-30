@@ -80,9 +80,12 @@ zone pile per player {
 shuffle box
 deal all from box to pile
 order: seats
-step main {
-  when: turns >= 1
+step draw {
+  when: count(hand(actor)) < 5
   repeat: true
+  choose: draw_card
+}
+step main {
   choose: take
   otherwise: pass
 }
@@ -196,6 +199,7 @@ An annotation is a line that starts with `@`. v0 defines one annotation, `@assum
 
 - An identifier is `[a-z][a-z0-9_]*`, at most 64 characters, ASCII only. Case matters. A longer name is `E1037`.
 - A word that contains an uppercase letter or starts with `_` is `E1009`, with help that gives the `snake_case` form (`trainCard` → `train_card`). A non-ASCII letter in a word is `E1019` (`zone ręka`).
+- A local cannot share the name of a global (`E2007`, section 6.2), so a parameter cannot be named like its type. Name the type after the thing (`track`) and the parameter after its role in the action (`route`), as in `claim_route(route: track, ...)` of section 17.2.
 - Naming conventions (not enforced, but the translator and all examples follow them): components and enum values are singular nouns (`stone`, `train_card`, `red`); zones are places at the table (`draw_pile`, `hand`); actions are verbs in the imperative (`take`, `claim_route`); params name the number they hold (`max_take`, `cards_per_draw`); triggers, conditions, invariants and goals are short `snake_case` phrases that read well in a report (`reshuffle`, `last_stone_taken`).
 
 ### 3.7 Keywords and predeclared names
@@ -266,8 +270,9 @@ The formatter (US-103) writes exactly one text for each AST. The rules, so that 
 - **One-line blocks.** A block is written on one line when all of these hold: it is not a section block; it is not a statement block (`setup`, `cost`, `effect`, `final`, `if`, `else`, `for`, `procedure`); it has exactly one item; that item is itself written on one line (a nested block or a list broken over lines makes the outer block multi-line too); that item has no doc comment, annotation or comment; and the line fits in 100 columns. Otherwise the block has one item per line. So `zone taken { visibility: public }` and `require { count(heap(which)) >= amount }` are one line, but `effect { ... }` with one statement is always three lines.
 - **Lists** (enum values, node names, card and edge fields, action, procedure and table parameters, `choose:`, `rank_by:`) are on one line when it fits in 100 columns. Otherwise each element is on its own line, indented one level, with a trailing comma (inside `{ }` and `( )`), or with the line broken after commas (`choose:`, `rank_by:`).
 - A trailing comma in a one-line list is removed.
+- **Canonical choices.** Where two forms mean the same, examples and the translator use the first: `move 1 from z to b` rather than `move top(z) to b`; `top(z)` rather than `at(z, 1)` for an ordered zone; `count(z, k(v))` rather than `count(x for x in z if ...)` for components of one face; `count(s)` rather than a filter that is always true; `all(b for x in s if c)` rather than `all(not c or b for x in s)`. The formatter does not rewrite one into the other: it keeps the AST.
 - **Rows** (a row of `faces`, an edge, a table row) are one line each, values separated by `, ` and a table key from its value by `: `. A row longer than 100 columns breaks after a comma, the continuation indented one level.
-- A property whose value is its default is not written (`ordered: false`, `repeat: false`): the AST does not record whether it was written.
+- A boolean property whose value is its default is not written (`ordered: false`, `repeat: false`): the AST stores only the bool, not whether it was written. Other properties with defaults keep what is written: `copies: 1` stays, because the AST holds the expression (`null` when `copies` is absent).
 - Empty sections are removed. Empty `cost` or `effect` blocks are removed.
 
 ## 4. Grammar
@@ -427,9 +432,9 @@ set_expr      ::= arith ( "to" arith )?
 
 - `roll` may appear only directly after `let x =`. `roll` anywhere else is `E1033`.
 - `elif`, `elsif`, `elseif` are `E1015` with help `write `else if``.
-- A component pattern written after the source zone (`move 2 from hand(actor) train_card(red) to discard`) is `E1038`, with help `write the pattern before `from`: `move 2 train_card(red) from hand(actor) to discard``.
-- A statement that is only a name or a call (`refill_market`, `draw_card(actor)`) is `E1039`, with help `call a procedure with `do <name>``.
-- `while`, `loop`, `break` and `continue` at the start of a statement are `E1040`, with help `loop over a finite set with `for x in 1 to N` and test the condition with `if`` (D-3).
+- A component pattern written after the source zone (`move 2 from hand(actor) train_card(red) to discard`) is `E1039`, with help `write the pattern before `from`: `move 2 train_card(red) from hand(actor) to discard``.
+- A statement that is only a name or a call (`refill_market`, `draw_card(actor)`) is `E1040`, with help `call a procedure with `do <name>``.
+- `while`, `loop`, `break` and `continue` at the start of a statement that is not an assignment are `E1041` (a counter may still be called `loop`: `loop = 1` is an assignment), with help `loop over a finite set with `for x in 1 to N` and test the condition with `if`` (D-3).
 
 ### 4.4 Expressions
 
@@ -586,7 +591,7 @@ Every iteration and every listing uses these orders. There is no other order in 
 
 Some positions need a value that is known when a game is created, before setup: `copies`, counter ranges and defaults, ranges in types (`int 1 to max_take`), grid `width` and `height`, keys in `start` and `emptied`, the values of `faces` rows and edge rows, and the values of table rows.
 
-A constant expression is built only from integer and boolean literals, enum, node and edge values, params, `count(players)`, the operators of section 8, `min`/`max` and table calls with constant arguments. In `copies` of a card, the card's own fields are constants too: `copies` is evaluated once per face, with the fields bound to that face's values (`copies: train_copies(face)`). Anything else in these positions is `E2013`. A table call in a constant expression must not reach the same table again through its rows (`E2041`), so evaluation always ends. Constant expressions are evaluated once per game instance, after params and the player count are known (section 10.2).
+A constant expression is built only from integer and boolean literals, enum, node and edge values, params, `count(players)`, the operators of section 8, `min`/`max` and table calls with constant arguments. In `copies` of a card, the card's own fields are constants too: `copies` is evaluated once per face, with the fields bound to that face's values (`copies: train_copies(face)`). Inside `copies` a field name refers to the field, even when a global has the same name (`card playing_card(rank: ..., suit: suit)`: in its `copies`, `suit` is the field value, not the enum); this binding is not `E2007`, by the same reasoning as `per` keys (section 6.2). Anything else in these positions is `E2013`. A table call in a constant expression must not reach the same table again through its rows (`E2041`), so evaluation always ends. Constant expressions are evaluated once per game instance, after params and the player count are known (section 10.2).
 
 Param types and defaults are stricter: they must be literals (`signed_int`, `true`, `false`), because they define what may be overridden before any expression can be evaluated.
 
@@ -683,7 +688,7 @@ card ticket(a: town, b: town, points: int 1 to 30) {
 ```
 
 - When the faces of a card are not all combinations of its fields, the card lists them in `faces`: one row per face, the field values in field order, separated by commas. The faces of the card are exactly the rows, in row order. Without `faces` a card has every combination (`card playing_card(...)` above).
-- Row values are constant expressions (section 6.5) of the field types, in range (`E2008` for the type, `E2014` for the range). A row with too many or too few values is `E2043`. Two rows with the same values are `E2044`, with help `use `copies:``: one way per thing.
+- Row values are constant expressions (section 6.5) of the field types, in range (`E2008` for the type, `E2014` for the range). A row with too many or too few values is `E2043`. Two rows with the same values are `E2044`, with help `use `copies:``: one way per thing. The type and the row count are checked by the validator; the range and equal rows are checked when the game is created (section 10.2, step 2), because a value may use params, and also by the validator when the values are literals.
 - **Ids.** Component ids follow the rows: the first row's copies, then the second row's, and so on. `ticket` above has ids k and k + 1, where k is the number of components declared before it.
 - **Copies per face.** In `copies` of a card, with or without `faces`, the card's fields are constants bound to the face being created (section 6.5), so the number of copies may depend on the face. With a table (below):
 
@@ -899,7 +904,7 @@ turn {
 ```
 
 - `when:` is a guard: a boolean expression on the state, evaluated each time the engine looks for the next step (section 10.10). A step whose guard is `false` is skipped. A step without `when:` is never skipped, so a v0 turn is unchanged. In the guard, `actor` is the current player: the player who would take the step.
-- `repeat: true` lets a step follow itself: after an action in this step, the engine looks for the next step starting with this same step, so the step repeats while its guard holds. A repeating step must have `when:` (`E2047`), otherwise the turn would never end.
+- `repeat: true` lets a step follow itself: after an action in this step, the engine looks for the next step starting with this same step, so the step repeats while its guard holds. A repeating step must have `when:` (`E2047`), otherwise the turn would never end. **Rule for repeating steps:** every action the step offers must change the state its guard reads, towards making the guard `false` (in the sketch, each draw raises `drawn`). A guard that only reads what the step's actions never change (`when: turns >= 1`) repeats the step for ever; an `otherwise: pass` that changes nothing does not belong in a repeating step.
 - `otherwise:` names one action that is offered only when no candidate of the `choose` list is legal (section 10.3). It is listed after them. It is the way to write "pass only when you cannot do anything else" without repeating the conditions of every other action in a `require`. The `otherwise` action keeps its own `require` and `cost`.
 - The next step is always found from the guards, never named by an action: an action changes the state, and the guards read it. So the turn structure stays in the `turn` section, readable in one place (brief principle 9), and an action that appears in two steps behaves the same in both.
 - If no step of a turn can start (every guard is `false` when the turn begins), the operation fails with rule error `E3016`; the engine never skips a player silently.
@@ -944,7 +949,7 @@ triggers {
 ```
 
 - There are two events:
-  - `emptied(Z)`: "a statement moved the last component out of zone instance `Z`". `Z` is a zone name, or a zone name with a constant key or with the trigger's own `per` key (`E2038` otherwise).
+  - `emptied(Z)`: "a statement moved the last component out of zone instance `Z`". `Z` is a zone name, or a zone name with a constant key or with the trigger's own `per` key (`E2038` otherwise, also when `(Z)` is missing: the grammar allows an event without an argument, for `turn_end`).
   - `turn_end` (US-207): "the current player's turn has just ended". It fires once per turn, after `turns` has grown by one and before the next player becomes the current player (section 10.10). `actor` is the player whose turn ended. It takes no argument (`E2009`).
 - `when:` is an optional guard, evaluated when the event happens.
 - `effect` holds any statements.
@@ -1148,7 +1153,7 @@ All numbers are 64-bit signed integers. There are no fractions anywhere in rules
 
 Sets for `for`, comprehensions and `count(s)`: `players`; the name of an enum, node, edge or cell type; a range `A to B`; `neighbors(x)`; `parallel(e)`; a zone instance (US-207), whose elements are its components in storage order, taken once when the set is evaluated (moving a component inside the loop does not change the iteration). Nothing else is a set (`E2008`): in particular `bool` and `player` are not, and all players are written `players`.
 
-**Filters (US-207).** Every comprehension may end with `if c`: the element is used only when `c` is `true`. `sum(r.length for r in track if claimed_by(r) == seat(p))` is the total length a player has claimed. `c` is evaluated for every element, in set order, before the body. The form `x for x in s if c`, whose body is its own variable, is a *filtered set*: it may stand where `count(...)` and the graph functions expect a set. In `count`, the filter is required (`count(s)` already counts a whole set, one way per thing); a filtered set whose body is not its variable is `E2009`.
+**Filters (US-207).** Every comprehension may end with `if c`: the element is used only when `c` is `true`. `sum(r.length for r in track if claimed_by(r) == seat(p))` is the total length a player has claimed. The elements are visited in set order; for each visited element the filter is evaluated first, and the body only when the filter is `true`. `all` and `any` still stop at the first body that decides the result (section 8.1), so they may not visit every element; `count`, `sum`, filtered sets and the graph functions visit every element. The form `x for x in s if c`, whose body is its own variable, is a *filtered set*: it may stand where `count(...)` and the graph functions expect a set. In `count`, the filter is required (`count(s)` already counts a whole set, one way per thing); a filtered set whose body is not its variable is `E2009`.
 
 Calling a function with the wrong number or kind of arguments is `E2009`. An unknown function name is `E2002`.
 
@@ -1160,7 +1165,7 @@ A **component pattern** names a component kind and, optionally, one value per fi
 - `count(hand(p), train_card(red))` is the number of matching components in the zone instance.
 - A pattern that gives every field of a card, or names a token, matches only components of one face. Such a pattern makes `move N` from an unordered zone unambiguous (section 9.1): the copies it may take all look alike.
 
-A **position** counts the components of a zone instance from 1 in storage order (section 7.6): from the top in an ordered zone, by ascending id in an unordered one. By the id rule of section 7.4, ascending id in an unordered zone is the canonical face order that observations show (section 10.7), so position i is the i-th face a player sees. `at(z, 1)` of an ordered zone is `top(z)`.
+A **position** counts the components of a zone instance from 1 in storage order (section 7.6): from the top in an ordered zone, by ascending id in an unordered one. By the id rule of section 7.4, ascending id in an unordered zone is the face order that observations show (section 10.7), so position i is the i-th face a player sees. `at(z, 1)` of an ordered zone is `top(z)`.
 
 - `at(pending(actor), 2)` is the second ticket of `pending(actor)`. `i` outside 1 to `count(z)` is rule error `E3014`, even in a `require`, like `top` of an empty zone: guard it with `count(z) >= i and ...` (section 8.1).
 - `at` works on ordered and unordered zones: it names one component explicitly, so it is never ambiguous.
@@ -1180,7 +1185,7 @@ In both, the last argument is always a comprehension over `s`, a set of edges of
 - `connected(x, y, e for e in s if c)` is `true` when some path in the subgraph leads from node `x` to node `y`, and `true` when `x == y`. `x` and `y` must be nodes of the graph (`E2008`).
 - `longest_trail(w for e in s if c)` is the largest total weight of a *trail* in the subgraph: a sequence of pairwise different edges e1, ..., ek (k ≥ 0) with nodes v0, ..., vk such that ei joins v(i-1) and vi. Nodes may repeat, edges may not. The weight of an edge is the body `w`, an `int` evaluated once per edge that passes the filter, in set order; a negative weight is rule error `E3017`. The empty trail weighs 0, so the result is 0 when no edge passes.
 - The value is defined, the algorithm is not: any algorithm that computes this value is correct. A depth-first search from every node, marking used edges, is enough for a player's network in Ticket to Ride (at most 45 edges). In the worst case the work grows exponentially with the number of edges; that is a concern for speed (N-2), not for totality, because the number of trails is finite.
-- Step budget (section 10.8): each element of `s` counts one step, like `sum`, and the call itself counts one step, whatever the algorithm does.
+- Step budget (section 10.8): each element of `s` counts one step when it is visited, like `sum`, and the call itself counts one more step after all elements, whatever the algorithm does. So with a negative weight `E3017` is raised at that element, before the call's own step; with too few steps left, `E3006` is raised at the first element or at the call that would exceed the budget.
 
 Examples on the four towns of section 7.5, with `claimed` the edges that pass the filter:
 
@@ -1224,12 +1229,12 @@ move all from battle(p) to bottom of pile(actor)
 **With a pattern (US-207).**
 
 ```text
-move route.length - locomotives train_card(face) from hand(actor) to discard
+move (route.length - locomotives) train_card(face) from hand(actor) to discard
 move 1 train_card(face) from market to hand(actor)
 move all train_card(locomotive) from market to discard
 ```
 
-- `move N p from A to B` moves N components that match the pattern `p` (section 8.6). Order of evaluation: `N`, the values of `p`, `A`, `B`. `move all p from A to B` uses N = the number of matching components in `A` when the statement starts.
+- `move N p from A to B` moves N components that match the pattern `p` (section 8.6). By convention an amount that is more than a number or a name is written in parentheses before a pattern, so that it is clear where it ends: `move (route.length - locomotives) train_card(face) ...`. Order of evaluation: `N`, the values of `p`, `A`, `B`. `move all p from A to B` uses N = the number of matching components in `A` when the statement starts.
 - Each single move takes the first matching component in the storage order of `A`: the matching component nearest the top of an ordered `A`, the matching component with the lowest id of an unordered `A`. It is put into `B` as above.
 - Fewer than N matching components is `E3001` (in a `cost`: the action is illegal), so `cost { move 2 train_card(red) from hand(actor) to discard }` is legal exactly when the hand holds two red cards.
 - From an unordered `A`, `move N p` (not `all`) is `E2015` unless `p` matches one face: a token kind, or a card kind with every field given. Then all components it can take look alike, and which copy moves is not observable.
@@ -1309,7 +1314,16 @@ move at(hand(actor), 1) to bottom of discard
 - `move x to B` and `move x to bottom of B` move the one component `x`. `x` is evaluated first, then `B`. The component leaves the zone instance it is in when the statement runs, and goes into `B` like a single move of section 9.1.
 - `x` is `top(z)`, `at(z, i)`, the variable of a `for` loop over a zone, or a local bound by `let` to one of these (`E2046` otherwise), so the validator knows which zone it comes from (section 14.2).
 - If `x` has moved since it was bound, it moves from wherever it is now. If it is already in `B`, it is taken out and put back by the same rule (on top, at the bottom, or at its place by id). For triggers (section 10.5), the zone it leaves is the one that may become empty.
-- Positions shift when a component leaves an unordered zone. To move positions 3, 2 and 1 of one zone, move the highest position first, as in the sketch (section 17.2).
+- Positions shift when a component leaves an unordered zone. The idiom that does not depend on the order of the moves binds the components first and moves them afterwards:
+
+  ```text
+  let first = at(pending(actor), 1)
+  let second = at(pending(actor), 2)
+  move second to tickets(actor)
+  move first to tickets(actor)
+  ```
+
+  `let` keeps the component, not its position, so the moves can come in any order. When some positions may be empty (a `require` allows fewer components), `at` must not be evaluated for them (`E3014`): then move inside `if` and from the highest position down, as `keep_tickets` in the sketch (section 17.2) does.
 
 ### 9.9 `do`
 
@@ -1320,7 +1334,7 @@ do draw_card(actor)
 
 - `do name(args)` runs the procedure `name` (section 7.15). Arguments are evaluated left to right, must match the parameter types (`E2008`, `E2009`) and are bound to the parameters; an `int` outside the parameter's range is rule error `E3015`. Then the body runs, top to bottom, in the same unit of execution as the caller.
 - `do` is a compound statement like `if`: triggers are checked after each primitive statement inside the body (section 10.5), not after the `do`.
-- `do name` without parentheses calls a procedure without parameters; `do name()` is `E1010`.
+- `do name` without parentheses calls a procedure without parameters; `do name()` is `E1034`, as `procedure name()` is.
 
 ## 10. Execution model
 
@@ -1378,7 +1392,7 @@ Example: Nim with default params in its first turn offers, in this order, `take(
 1. If the game is over: `E3008`. If the action is malformed (unknown name, missing, extra or ill-typed arguments, see section 12.1): `E3012`. If it is not in `legal_actions(state, action.player)`: `E3007`. An implementation may check legality directly with the rules of section 10.3 instead of building the whole list.
 2. Run the `cost` statements, then the `effect` statements, as one unit of execution with triggers (section 10.5). `actor` is `action.player`.
 3. Advance the turn (section 10.10). Without step guards this is: if the current step is the last step, `turns` grows by one, the current player becomes the next seat and the current step becomes the first one; otherwise the current step becomes the next one.
-4. Check end conditions in instance order. The first one whose `when` holds ends the game: if its outcome is `by_score`, run `scoring.final` (in the same unit, without triggers), then set the outcome (section 12.3).
+4. Check end conditions in instance order. The first one whose `when` holds ends the game: if its outcome is `by_score`, run `scoring.final` (in the same unit, without triggers), then set the outcome (section 12.3). If none holds and step 3 started a turn that cannot start, fail with `E3016` (section 10.10).
 5. Return the new state.
 
 If any step fails with a rule error, `apply` returns the error with its context (section 10.9) and the input state is unchanged. No partly applied state is ever visible.
@@ -1416,7 +1430,7 @@ The outcome records the name of the condition that ended the game, its key (for 
 
 - Every zone instance shows its count.
 - A zone instance shows its components when it is `public`, or `owner` and owned by `player`. Otherwise its components are hidden.
-- Shown components are given by face, never by id. An ordered zone lists them from the top. An unordered zone lists them in its storage order, ascending id. By the id rule of section 7.4 this is the canonical face order (kind declaration order, then field values in canonical order, first field slowest), so the list is the same whichever copies the zone holds.
+- Shown components are given by face, never by id. An ordered zone lists them from the top. An unordered zone lists them in its storage order, ascending id. By the id rule of section 7.4 this is the *face order*: kind declaration order, then, within a kind, its faces in their order (field values in canonical order, first field slowest, or the row order of `faces`, section 7.4), so the list is the same whichever copies the zone holds.
 - All counters, params, the player count, the current player, the current step, `turns` and the outcome are shown.
 - The rules generator state is never shown.
 
@@ -1429,11 +1443,16 @@ The language is total by construction: loops run over finite sets, there are no 
 - each primitive statement executed,
 - each `do` (the call itself; the statements of the body count on their own),
 - each iteration of a `for` body,
-- each element visited by `all`, `any`, `sum`, a filtered set or a graph function, whether or not it passes the filter,
-- each call of `connected` or `longest_trail`, once,
+- each element visited by `all`, `any`, `sum`, a filtered set or a graph function, whether or not it passes the filter (`all` and `any` stop visiting at the first deciding body, section 8.5),
+- each call of `connected` or `longest_trail`, once, after its elements,
 - each trigger firing.
 
-A step is counted when it is about to start: before the statement executes, before the procedure body, loop body or comprehension element runs, before the graph function computes its value, before the trigger effect runs. Evaluating a step guard, a table call or `at` counts nothing beyond the comprehensions inside it. The step that would be number 1_000_001 of the unit is not started; the unit stops at that point with rule error `E3006`, located at the statement, loop, comprehension or trigger that would have taken the step. Both implementations must count the same way, so a budget error happens at the same point in both.
+A step is counted when it is about to start: before the statement executes, before the procedure body, loop body or comprehension element runs, before the filter of a comprehension element, before the graph function computes its value (after its elements), before the trigger effect runs. Evaluating a step guard, a table call or `at` counts nothing beyond the comprehensions inside it.
+
+Two limits lie outside the language and belong to the tools that drive games:
+
+- A repeating step (section 7.8) can keep a game in one turn: `turns` does not grow while it repeats. The fuzzer and the simulator (US-301, US-401) must therefore limit the number of actions of a game, not only its turns, and report a game that hits that limit as one that does not end (F-1).
+- The step budget does not count the work inside `longest_trail`, which may grow exponentially with the number of edges in the subgraph (section 8.7). A Ticket to Ride network is small enough, but the performance measurement (US-205) and the fuzzer's built-in invariants (US-301) should watch the time per action, so that a game with a dense network is noticed. The step that would be number 1_000_001 of the unit is not started; the unit stops at that point with rule error `E3006`, located at the statement, loop, comprehension or trigger that would have taken the step. Both implementations must count the same way, so a budget error happens at the same point in both.
 
 ### 10.9 Rule errors (E-8)
 
@@ -1455,7 +1474,9 @@ This section defines step 3 of `apply` (section 10.4) and step 6 of `new_game` (
    1. `turns` grows by one;
    2. the `turn_end` triggers fire (section 10.5), with `actor` = p;
    3. the current player becomes the next seat (`next(p)`).
-3. **Start of a turn.** The current step becomes the first of s1, ..., sk that holds for the new current player. If none holds, `apply` (or `new_game`) fails with `E3016`.
+3. **Start of a turn.** The current step becomes the first of s1, ..., sk that holds for the new current player. If none holds, the current step becomes s1 and the turn *cannot start*.
+
+The end conditions (step 4 of `apply`) are checked after this. If one holds, the game is over and a turn that cannot start is no error. If none holds and the turn cannot start, `apply` fails with `E3016`. In `new_game`, which checks no end conditions, a first turn that cannot start is `E3016` at once. So a game that ends at the end of a turn never fails because no step of the next turn would hold, and the current step of the final state is the one the next turn would have started with, as in a game without guards.
 
 Guards are evaluated in this order and only as far as needed: the first candidate that holds ends the search. A rule error in a guard fails the operation like any rule error of the unit. Guards never change the state.
 
@@ -1883,13 +1904,13 @@ The help texts are the typical `= help:` lines (US-004 format). Where the fix de
 | `E1031` | doc comment not followed by a declaration | use `//`, or move the `///` lines directly above a declaration |
 | `E1032` | block comments are not supported | use `//` on each line |
 | `E1033` | `roll` inside an expression | write `let x = roll A to B` on its own line and use `x` |
-| `E1034` | empty parentheses after an action or procedure name | remove `()` |
+| `E1034` | empty parentheses after an action or procedure name, also in `do` | remove `()` |
 | `E1035` | more than one item on a line, or code after `dsl 0` | put each item on its own line |
 | `E1036` | text in an expression | use an enum value |
 | `E1037` | name longer than 64 characters | shorten the name |
-| `E1038` | component pattern after the source zone | write the pattern before `from`: `move 2 train_card(red) from hand(actor) to discard` |
-| `E1039` | a statement that is only a name or a call | call a procedure with `do <name>`; change a counter with `=`, `+=` or `-=` |
-| `E1040` | `while`, `loop`, `break` or `continue` | loop over a finite set with `for x in 1 to N` and test the condition with `if` |
+| `E1039` | component pattern after the source zone | write the pattern before `from`: `move 2 train_card(red) from hand(actor) to discard` |
+| `E1040` | a statement that is only a name or a call | call a procedure with `do <name>`; change a counter with `=`, `+=` or `-=` |
+| `E1041` | `while`, `loop`, `break` or `continue` | loop over a finite set with `for x in 1 to N` and test the condition with `if` |
 
 ### 15.2 Validation (`E2xxx`, `W2xxx`)
 
@@ -1900,11 +1921,11 @@ The help texts are the typical `= help:` lines (US-004 format). Where the fix de
 | `E2003` | unknown zone | did you mean `<closest zone>`? (declared at line <n>) |
 | `E2004` | unknown action | declare `action <name>` in `actions`, or fix the name in `choose` or `otherwise` |
 | `E2005` | unknown type | use `int A to B`, `bool`, `player` or a declared enum, node, edge or cell type |
-| `E2006` | duplicate name, or a predeclared name declared again | rename one of them: all names of a game share one namespace (section 6.1); `<name>` is predeclared (section 3.7), so pick another name, for example `<name>_<kind>` |
+| `E2006` | duplicate name, or a predeclared name declared again | for two declarations: rename one of them, all names of a game share one namespace (declared at line <n>); for a predeclared name: `<name>` is a name of the language, pick another one, for example `<name>_<kind>` (`card_count`, `seat_number`) |
 | `E2007` | local name hides another name | pick another name for the local, for example `<name>_n` |
 | `E2008` | type mismatch | <expected type> expected here, found <found type> |
-| `E2009` | wrong arguments or key | write `<zone>(<key>)` for a zone with `per`, `<zone>` without |
-| `E2010` | unknown or ambiguous field | use a field that every component kind in `<zone>` has: <fields> |
+| `E2009` | wrong arguments or key | for a zone or counter: write `<zone>(<key>)` for a zone with `per`, `<zone>` without; for a pattern: give every field of `<kind>` or none, `<kind>(<fields>)`; for `count` or `connected` over a filtered set: write the variable as the body, `x for x in <set> if <condition>`; for `count(x for x in s)` without `if`: write `count(s)`; for `on: turn_end(...)`: write `on: turn_end` without an argument; for any other call or `do`: `<name>` takes <parameters> |
+| `E2010` | unknown or ambiguous field | for a component: use a field that every component kind in `<zone>` has: <fields>; for an edge: `<edge type>` has the fields `a`, `b`, <fields> |
 | `E2011` | `owner` visibility without `per player` | add `per player` to the zone, or use `public` or `hidden` |
 | `E2012` | `actor` is not available here | loop over `players`, or move the rule into an action, a trigger or an end condition; in a procedure, pass the player as a parameter |
 | `E2013` | not a constant expression | use only literals, params, `count(players)` and arithmetic here |
@@ -1932,15 +1953,15 @@ The help texts are the typical `= help:` lines (US-004 format). Where the fix de
 | `E2035` | unknown parameter in override | did you mean `<closest param>`? |
 | `E2036` | parameter override of the wrong type or out of range | use a value in `<type of the param>` |
 | `E2037` | player count not allowed by `players` | use a player count in `<count range>` |
-| `E2038` | `emptied` needs a fixed zone instance | name a zone, a zone with a constant key, or a zone keyed by the trigger's `per` key |
+| `E2038` | `emptied` needs a fixed zone instance | name a zone, a zone with a constant key, or a zone keyed by the trigger's `per` key: `on: emptied(<zone>)` |
 | `E2039` | `deal` source is an instance of its target zone | deal from a zone without `per player`, such as a deck |
 | `E2040` | not a component kind in a pattern | name a `token` or `card` kind, with one value per field or none |
-| `E2041` | a procedure or table reaches itself | procedures and tables cannot be recursive: write the loop with `for` |
+| `E2041` | a procedure or table reaches itself | for a procedure: `<name>` calls itself through <chain>; write the repetition as `for x in 1 to N` inside one procedure; for a table: a row of `<name>` uses `<name>`; write the value out |
 | `E2042` | table rows do not cover the domain once in canonical order | add, remove or move the row for `<keys>`; rows follow the order of the parameter types |
 | `E2043` | a row has the wrong number of values | write <n> values, one per field or parameter, in declaration order |
 | `E2044` | two `faces` rows with the same values | remove one row and use `copies:` for several copies of a face |
 | `E2045` | edge field named `a` or `b` | `a` and `b` are the end nodes of an edge; rename the field |
-| `E2046` | `move x to z` with a component of unknown origin | move `top(z)`, `at(z, i)` or the variable of a `for` loop over a zone |
+| `E2046` | `move x to z` with a component of unknown origin | `x` must be `top(z)`, `at(z, i)`, the variable of a `for` loop over a zone, or a local bound by `let` to one of these; to move a number of components write `move N from <zone> to <zone>` (`from` is missing) |
 | `E2047` | repeating step without `when:` | add `when:` with the condition under which the step repeats, or remove `repeat: true` |
 | `W2101` | unresolved assumption | confirm it by deleting the `@assume` line, or change the rule below it |
 | `W2102` | unused declaration | use `<name>` or remove it |
@@ -1983,7 +2004,7 @@ The engine runs the DSL file of Ticket to Ride (US-201). The reference implement
 The constructs added by US-207 have one meaning each for the differential test:
 
 6. Patterns, positions and zone sets follow storage order (sections 8.6, 9.1, 9.8): a pattern takes the matching component nearest the top, or with the lowest id; `at(z, i)` counts from 1 in storage order; a loop over a zone sees the components it held when the loop started.
-7. The turn advances by the guards of section 10.10, in declaration order, with `repeat` and `otherwise` as defined there and in section 10.3. The end of a turn is, in this order: `turns` grows, `turn_end` triggers fire (actor: the player whose turn ended), the next seat becomes current, its first step that holds becomes current; then end conditions are checked.
+7. The turn advances by the guards of section 10.10, in declaration order, with `repeat` and `otherwise` as defined there and in section 10.3. The end of a turn is, in this order: `turns` grows, `turn_end` triggers fire (actor: the player whose turn ended), the next seat becomes current, its first step that holds becomes current (s1 if none); then end conditions are checked, and only if the game goes on is a turn without a step `E3016`.
 8. A procedure runs its statements in order, in the unit of its caller; randomness inside it comes only from `shuffle` and `roll` on the rules stream. A rule that shuffles on demand (the lazy reshuffle of Ticket to Ride) is a procedure, not an `emptied` trigger, because the trigger fires at another moment and at most once per unit (section 7.10).
 9. `connected` and `longest_trail` are defined by value (section 8.7); the algorithm is free. Their step cost is fixed by section 10.8, so a budget error happens at the same point in both.
 10. Tables, edge fields and `faces` are data of the rules, not state: they never appear in observations except through the faces of components (section 10.7).
@@ -1996,7 +2017,7 @@ The corpus files are full examples in canonical form, and they are the examples 
 
 - [`games/nim/nim.rsm`](../games/nim/nim.rsm): params, an enum used as a zone key, identical tokens, unordered public zones, setup, a step with a single action and an `@assume`, an action with parameters and `require`, a comprehension in an end condition, an invariant and goals.
 - [`games/war/war.rsm`](../games/war/war.rsm): cards as combinations of fields, hidden ordered zones, `shuffle` and `deal`, `for`, `let`, `top(...).rank`, `if`/`else if`/`else` with `@assume` inside an effect, a `per player` end condition, a turn limit as a draw, `sum` in an invariant and a goal in percentage points.
-- The sketch of section 17.2, a route-building game in the style of Ticket to Ride on an invented map: the constructs of US-207. It is not a corpus game: the full game is US-201, and its data belong to the private corpus (decision 6 of the PRD), so the sketch invents its towns, tracks, tickets and numbers.
+- [`games/rail-sketch/rail_sketch.rsm`](../games/rail-sketch/rail_sketch.rsm), quoted in section 17.2: a route-building game in the style of Ticket to Ride on an invented map, with the constructs of US-207. It is an example, not a corpus game: the full game is US-201, and its data belong to the private corpus (decision 6 of the PRD), so the sketch invents its towns, tracks, tickets and numbers.
 
 Notes that a reader of the examples may want:
 
@@ -2030,7 +2051,7 @@ How the examples were checked against this spec: section 17.1 lists each constru
 
 ### 17.2 Sketch: a route-building game (US-207)
 
-The whole file, in canonical form. Its turn has three steps chosen by guards (section 7.8): the opening turns choose tickets, an ordinary turn draws cards, claims a track or draws tickets, and a second card follows only a first one. The market is refilled by procedures (section 7.15), which also reshuffle the discards when a card must be drawn from an empty deck; tracks are an edge table; tickets are cards with listed faces; the final scoring uses `connected` and `longest_trail` (section 8.7).
+[`games/rail-sketch/rail_sketch.rsm`](../games/rail-sketch/rail_sketch.rsm), quoted here whole; the checks of `tests/spec` keep the two identical. Its turn has three steps chosen by guards (section 7.8): the opening turns choose tickets, an ordinary turn draws cards, claims a track or draws tickets, and a second card follows only a first one. The market is refilled by procedures (section 7.15), which also reshuffle the discards when a card must be drawn from an empty deck; tracks are an edge table; tickets are cards with listed faces; the final scoring uses `connected` and `longest_trail` (section 8.7). Its towns, tracks, tickets and numbers are invented; every number a designer may tune is a param.
 
 ```text
 dsl 0
@@ -2049,8 +2070,34 @@ params {
   /// Face-up train cards in the market.
   param market_size: int 1 to 9 = 5
 
-  /// Trains each player starts with.
-  param starting_trains: int 3 to 99 = 20
+  /// Trains each player starts with. Low on this small map, so that the
+  /// last round is reached.
+  param starting_trains: int 3 to 99 = 5
+
+  /// Train cards dealt to each player in setup.
+  param starting_hand: int 0 to 9 = 4
+
+  /// Tickets dealt to each player in setup, and drawn by `draw_tickets`.
+  param starting_tickets: int 1 to 3 = 3
+  param tickets_per_draw: int 1 to 3 = 3
+
+  /// Tickets a player must keep in the opening turn.
+  param opening_keep: int 1 to 3 = 2
+
+  /// A market with this many locomotives is replaced, at most
+  /// max_market_replacements times in a row.
+  param locomotive_limit: int 1 to 9 = 3
+  param max_market_replacements: int 0 to 9 = 3
+
+  /// With at least this many players, both tracks of a double track
+  /// can be claimed, by different players.
+  param double_track_players: int 2 to 6 = 4
+
+  /// A turn that ends with this many trains or fewer starts the last round.
+  param last_round_trains: int 0 to 99 = 2
+
+  /// Bonus for the longest trail.
+  param trail_bonus_points: int 0 to 99 = 10
 
   /// The game is stopped and scored after this many turns.
   param max_turns: int 1 to 100_000 = 1_000
@@ -2072,6 +2119,12 @@ components {
     green: 8
     locomotive: 10
     gray: 0
+  }
+
+  /// 1 for a kept ticket, 0 for a returned one: adds up kept tickets.
+  table kept(keep: bool): int 0 to 1 {
+    false: 0
+    true: 1
   }
 
   /// Points for claiming a track of each length.
@@ -2110,7 +2163,8 @@ components {
   /// Seat of the player who claimed a track, or 0 while it is free.
   counter claimed_by per track: int 0 to count(players) = 0
 
-  /// Train cards drawn in the current turn.
+  /// Train cards drawn in the current turn. A draw that ends the drawing
+  /// (a face-up locomotive, or no card left) sets it to cards_per_draw.
   counter drawn: int 0 to cards_per_draw = 0
 
   /// The turn after which the game ends, or 0 before the last round.
@@ -2178,9 +2232,9 @@ zones {
 setup {
   shuffle train_deck
   shuffle ticket_deck
-  deal 4 from train_deck to hand
+  deal starting_hand from train_deck to hand
   do refill_market
-  deal 3 from ticket_deck to pending
+  deal starting_tickets from ticket_deck to pending
 }
 
 turn {
@@ -2246,15 +2300,20 @@ actions {
   action claim_route(route: track, face: color, locomotives: int 0 to 4) {
     require {
       claimed_by(route) == 0
-      count(players) >= 4 or all(claimed_by(t) == 0 for t in parallel(route))
+      // With few players, a claimed track closes its twin for everyone.
+      count(players) >= double_track_players or all(claimed_by(t) == 0 for t in parallel(route))
+      // Nobody claims both tracks of a double track.
       all(claimed_by(t) != seat(actor) for t in parallel(route))
       locomotives <= route.length
+      // Paying with locomotives only: they cover the whole length.
       face != locomotive or locomotives == route.length
+      // Paying with a color: at least one card of it, matching the track
+      // unless the track is gray.
       face == locomotive or locomotives < route.length
       face == locomotive or route.color == gray or route.color == face
     }
     cost {
-      move route.length - locomotives train_card(face) from hand(actor) to discard
+      move (route.length - locomotives) train_card(face) from hand(actor) to discard
       move locomotives train_card(locomotive) from hand(actor) to discard
       trains_left(actor) -= route.length
     }
@@ -2270,19 +2329,20 @@ actions {
   action draw_tickets {
     require { count(ticket_deck) > 0 }
     effect {
-      move min(3, count(ticket_deck)) from ticket_deck to pending(actor)
+      move min(tickets_per_draw, count(ticket_deck)) from ticket_deck to pending(actor)
       passes = 0
     }
   }
 
-  /// Keep at least one of the pending tickets, two in the opening
-  /// turn. The others go under the ticket deck, lowest first.
+  /// Keep at least one of the pending tickets, opening_keep in the
+  /// opening turn. The others go under the ticket deck, lowest first.
   action keep_tickets(keep_1: bool, keep_2: bool, keep_3: bool) {
     require {
-      keep_1 or keep_2 or keep_3
+      // Only a position that holds a ticket can be kept.
       not keep_2 or count(pending(actor)) >= 2
       not keep_3 or count(pending(actor)) >= 3
-      turns >= count(players) or (keep_1 and keep_2) or (keep_1 and keep_3) or (keep_2 and keep_3)
+      kept(keep_1) + kept(keep_2) + kept(keep_3) >= 1
+      turns >= count(players) or kept(keep_1) + kept(keep_2) + kept(keep_3) >= opening_keep
     }
     effect {
       // Highest position first, so that lower positions do not shift.
@@ -2337,12 +2397,12 @@ procedures {
     }
   }
 
-  /// Fill the market, then replace it while it shows three
-  /// locomotives, at most three times.
+  /// Fill the market, then replace it while it shows locomotive_limit
+  /// locomotives, at most max_market_replacements times.
   procedure refill_market {
     do fill_market
-    for replacement in 1 to 3 {
-      if count(market, train_card(locomotive)) >= 3 {
+    for replacement in 1 to max_market_replacements {
+      if count(market, train_card(locomotive)) >= locomotive_limit {
         move all from market to discard
         do fill_market
       }
@@ -2360,11 +2420,12 @@ procedures {
 }
 
 triggers {
-  /// A player who ends a turn with two trains or fewer starts the last
-  /// round: everyone, that player included, has one more turn.
+  /// A player who ends a turn with last_round_trains trains or fewer
+  /// starts the last round: everyone, that player included, has one
+  /// more turn.
   trigger last_round {
     on: turn_end
-    when: end_turn == 0 and trains_left(actor) <= 2
+    when: end_turn == 0 and trains_left(actor) <= last_round_trains
     effect {
       end_turn = turns + count(players)
     }
@@ -2414,7 +2475,7 @@ scoring {
     }
     for p in players {
       if trail_length(p) > 0 and all(trail_length(p) >= trail_length(q) for q in players) {
-        score(p) += 10
+        score(p) += trail_bonus_points
         trail_bonus(p) = 1
       }
     }
@@ -2427,7 +2488,8 @@ Notes that a reader of the sketch may want:
 
 - `color` holds the card faces and the track colors, because they share values (section 6.1). `gray` cards have 0 copies, so `train_card` has ids 0 to 23 for the colors and 24 to 33 for the locomotives, and `ticket` has ids 34 to 39 in row order.
 - `claim_route` has one candidate per way to pay: `face` is the color of the cards, `locomotives` how many locomotives replace cards. Paying only with locomotives is `face: locomotive` with `locomotives` equal to the length. The cost moves cards with patterns of one face (sections 8.6, 9.1); if the hand lacks them the cost cannot be paid and the candidate is not legal (section 10.3).
-- `keep_tickets` reads the pending tickets by position (section 8.6) and moves the highest position first (section 9.8); the tickets it does not keep go under the deck in ascending id order, lowest first.
+- `keep_tickets` counts the kept tickets with the table `kept`, reads the pending tickets by position (section 8.6) and moves the highest position first (section 9.8); the tickets it does not keep go under the deck in ascending id order, lowest first.
+- With the default params a player who claims the long track has at most one train left, so the last round (`final_round`) is reached in ordinary play; `stalemate` ends games in which nobody can claim any more.
 - `pass` is the `otherwise` action of `main`: it is legal exactly when no other action of the step is.
 - The game ends at the end of a turn, after the `turn_end` triggers: `last_round` sets `end_turn`, and `final_round` is checked after it (sections 10.4, 10.10).
 
@@ -2436,7 +2498,7 @@ Notes that a reader of the sketch may want:
 | Construct in the sketch | Rule |
 |---|---|
 | `procedures` between `actions` and `triggers` | 5.1 |
-| `table train_copies`, `table track_points`: every key once, in canonical order | 7.4 |
+| `table train_copies`, `table kept`, `table track_points`: every key once, in canonical order | 7.4 |
 | `copies: train_copies(face)`: a card field in `copies` | 6.5, 7.4 |
 | `card ticket(...)` with `faces`: ids in row order | 7.4 |
 | `edge track(length: ..., color: ...)` rows; `route.length`, `route.color`; `parallel(route)` | 7.5, 8.5 |
@@ -2471,7 +2533,7 @@ The shared rules description of Ticket to Ride (private corpus, US-201 and US-20
 | 8 | Returned tickets go under the deck in id order | Decision: v0 already does it with `move all ... to bottom of`; needs 7 | 9.1 |
 | 9 | The same refill rule in five places | Procedures and `do` | 7.15, 9.9 |
 | 10 | Reshuffle on demand, possibly twice in one action | A procedure with `if`, not an `emptied` trigger (the trigger has other timing and fires once per unit) | 7.10, 16 |
-| 11 | "While, at most k times" loops | Decision: workaround stays, `for i in 1 to k { if ... }`; it is total and exact because nothing changes once the condition is false; a `while` would break D-3 (`E1040` points to `for`) | 9.7, 15.1 |
+| 11 | "While, at most k times" loops | Decision: workaround stays, `for i in 1 to k { if ... }`; it is total and exact because nothing changes once the condition is false; a `while` would break D-3 (`E1041` points to `for`) | 9.7, 15.1 |
 | 12 | Track length, color and twin | Edge fields in the edge table, one line per track; `parallel(e)` finds the twin | 7.5 |
 | 13 | Tickets are 30 cards with given fields, not a product | `faces` rows in a card | 7.4 |
 | 14 | Points per track length | Tables | 7.4 |
@@ -2515,4 +2577,4 @@ Change log:
 | Version | Story | Change |
 |---|---|---|
 | 0 | US-101 | First version |
-| 0 | US-207 | Constructs for Ticket to Ride (section 18.1): tables; cards with `faces`; copies per face; edge fields and `parallel`; step `when:`, `repeat:`, `otherwise:`; `procedures` and `do`; the `turn_end` event; component patterns in `move` and `count`; `at` and `move x to z`; zones as sets; comprehension filters; `connected` and `longest_trail`. Outcome, visibility, event and order words became contextual values. Codes `E1038` – `E1040`, `E2040` – `E2047`, `E3014` – `E3017`; `E1034` also covers procedures. AST: section 13.4 |
+| 0 | US-207 | Constructs for Ticket to Ride (section 18.1): tables; cards with `faces`; copies per face; edge fields and `parallel`; step `when:`, `repeat:`, `otherwise:`; `procedures` and `do`; the `turn_end` event; component patterns in `move` and `count`; `at` and `move x to z`; zones as sets; comprehension filters; `connected` and `longest_trail`. Outcome, visibility, event and order words became contextual values. Codes `E1039` – `E1041`, `E2040` – `E2047`, `E3014` – `E3017`; `E1034` also covers procedures. AST: section 13.4. The parser code between `E1037` and `E1039` belongs to US-102 (nesting too deep). Fix round: end conditions before a turn that cannot start (`E3016`, section 10.10); filters and the step budget (sections 8.5, 10.8); the sketch moved to `games/rail-sketch/rail_sketch.rsm`; canonical choices (section 3.10); `do name()` is `E1034`; `emptied` without a zone is `E2038` |

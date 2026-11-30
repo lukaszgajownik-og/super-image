@@ -52,14 +52,17 @@ WAR = read(WAR_PATH, "rb")
 GRAMMAR = Grammar(SPEC)
 
 
-def _sketch():
-    """US-207: the file of section 17.2, the only ```text block there."""
+SKETCH_PATH = os.path.join(ROOT, "games", "rail-sketch", "rail_sketch.rsm")
+
+
+def _quoted_sketch():
+    """US-207: the only ```text block of section 17.2, which quotes the file."""
     sec = SPEC.split("\n### 17.2 ", 1)[1].split("\n### 17.3 ", 1)[0]
     blocks = re.findall(r"```text\n(.*?)```", sec, flags=re.S)
     return blocks[0].encode() if len(blocks) == 1 else b""
 
 
-SKETCH = _sketch()
+SKETCH = read(SKETCH_PATH, "rb")
 
 CHECKS = []
 
@@ -319,6 +322,13 @@ def war_lexes_parses_and_is_in_the_grammar():
 
 
 @check
+def section_17_2_quotes_the_sketch_file():
+    # US-207 (fix round): the example lives in games/ and the spec quotes it.
+    expect(_quoted_sketch() == SKETCH, "section 17.2 differs from games/rail-sketch/rail_sketch.rsm")
+    expect("(../games/rail-sketch/rail_sketch.rsm)" in section("17.2"), "section 17.2 does not link the file")
+
+
+@check
 def sketch_lexes_parses_and_is_in_the_grammar():
     # US-207 D-1 D-11: the sketch of section 17.2 uses every new construct.
     expect(SKETCH, "section 17.2 has no single ```text block")
@@ -489,7 +499,7 @@ def validator_detects_mutations():
         ("E2002", sk.replace("do refill_market\n  deal", "do refill_market_now\n  deal")),
         ("E2013", sk.replace("table track_points(length: int 1 to 4)", "table track_points(length: int 1 to market_size)")),
         ("E2009", sk.replace("connected(t.a, t.b, r for r in track if", "connected(t.a, t.b, seat(p) for r in track if")),
-        ("E2009", sk.replace("if count(market, train_card(locomotive)) >= 3 {", "if count(r for r in track) >= 3 {")),
+        ("E2009", sk.replace("if count(market, train_card(locomotive)) >= locomotive_limit {", "if count(r for r in track) >= 3 {")),
         ("E2046", sk.replace("    for p in players {\n      if trail_length(p) > 0",
                              "    for p in players {\n      move p to tickets(p)\n      if trail_length(p) > 0")),
     ]
@@ -536,7 +546,8 @@ MANIFEST = {
     ("### 8.7", "connected(t.a, t.b, r for r in track if claimed_by(r) == seat(p))"): "expressions",
     ("### 8.2", "floor_div(a, b): q = a / b; r = a % b; if r != 0 and (r < 0) != (b < 0) then q = q - 1; return q"): "pseudocode",
     ("### 9.1", "move amount from heap(which) to taken"): "statements",
-    ("### 9.1", "move route.length - locomotives train_card(face) from hand(actor) to discard"): "statements",
+    ("### 9.1", "move (route.length - locomotives) train_card(face) from hand(actor) to discard"): "statements",
+    ("### 9.8", "let first = at(pending(actor), 1)"): "statements",
     ("### 9.8", "move at(pending(actor), 3) to tickets(actor)"): "statements",
     ("### 9.9", "do refill_market"): "statements",
     ("### 9.2", "deal all from box to pile"): "statements",

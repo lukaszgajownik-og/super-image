@@ -353,7 +353,7 @@ Po każdej akcji, po przejściu kroku i ewentualnym końcu tury (§3.6), sprawdz
 | 3 | `turn_limit` | `turns >= max_turns` | punktacja końcowa |
 
 - Ostatnia runda: gracz, który skończył turę z ≤ 2 wagonami, ustawia `end_turn` na `turns + n`. Potem gra jeszcze n tur: n − 1 pozostałych graczy i on sam. Gracz, który w ostatniej rundzie też zejdzie do ≤ 2 wagonów, niczego nie zmienia.
-- Warunki zależą od `turns` i `passes`, które zmieniają się tylko na końcu tury, więc w praktyce gra kończy się zawsze na końcu tury. W szczególności `pending` jest wtedy pusta u wszystkich.
+- Warunki zależą od `turns` i `passes`, które zmieniają się tylko na końcu tury, więc w praktyce gra kończy się zawsze na końcu tury. W szczególności `pending` gracza, którego tura właśnie się skończyła, jest wtedy pusta; u wszystkich graczy jest pusta, gdy partia kończy się po turach otwierających (zawsze przy domyślnym `max_turns`). Przy `max_turns < n` warunek `turn_limit` może zakończyć partię w turach otwierających, zanim kolejni gracze wybiorą bilety: ich `pending` nie jest wtedy pusta.
 - `max_turns` to parametr gry: `int 1 to 100_000`, domyślnie `1_000` (h). Liczy wszystkie tury, także otwierające. Test różnicowy używa wartości domyślnej.
 - Wynik (§12.3 specyfikacji): `condition` to nazwa z tabeli, `key` = `null`.
 

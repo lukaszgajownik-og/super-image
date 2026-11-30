@@ -411,13 +411,17 @@ class Engine:
         self.trace.append(("action", action))
         for block in (a["cost"], a["effect"]):
             self.exec_block(block or [], ctx)
-        self._advance(t, unit)
+        cannot_start = self._advance(t, unit)
         # step 4: end conditions in instance order; actor = performer
         for c, key in self.condition_instances:
             cctx = Ctx(self, t, unit, actor=actor, locals_={} if key is None else {c["per"]: key})
             if self.eval(c["when"], cctx):
                 self._finish(t, unit, c, key, cctx)
                 break
+        # Section 10.10 (fix round of US-207): a turn that cannot start is an
+        # error only when the game goes on.
+        if cannot_start and t.outcome is None:
+            raise RuleError("E3016", "no step of the turn can start")
         return t
 
     def _holds(self, s, unit, step):
@@ -425,11 +429,13 @@ class Engine:
             return True
         return bool(self.eval(step["when"], Ctx(self, s, unit, actor=s.current)))
 
-    def _first_step(self, s, unit):
+    def _first_step(self, s, unit, strict=True):
         for i, st in enumerate(self.steps):
             if self._holds(s, unit, st):
                 return i
-        raise RuleError("E3016", "no step of the turn can start")
+        if strict:
+            raise RuleError("E3016", "no step of the turn can start")
+        return None
 
     def _advance(self, t, unit):
         # Section 10.10.
@@ -438,13 +444,15 @@ class Engine:
         for j in cands:
             if self._holds(t, unit, self.steps[j]):
                 t.step = j
-                return
+                return False
         p = t.current
         t.turns = chk(t.turns + 1)
         ctx = Ctx(self, t, unit, actor=p)
         self.fire(ctx, [(tr, key) for tr, key in self.trigger_instances if tr["on"]["event"] == "turn_end"])
         t.current = Player(int(p) % t.n + 1)
-        t.step = self._first_step(t, unit)
+        first = self._first_step(t, unit, strict=False)
+        t.step = 0 if first is None else first
+        return first is None
 
     def _finish(self, t, unit, c, key, ctx):
         kind = c["outcome"]["kind"]

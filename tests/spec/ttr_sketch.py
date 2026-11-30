@@ -37,7 +37,7 @@ def map_sketch(sketch, data):
     t = sketch
     colors = list(data["colors"])
     t = replace_once(t, "players {\n  count: 2\n}", "players {\n  count: 2 to %d\n}" % data["players"]["max"])
-    t = replace_once(t, "param starting_trains: int 3 to 99 = 20",
+    t = replace_once(t, "param starting_trains: int 3 to 99 = 5",
                      "param starting_trains: int 3 to 99 = %d" % data["constants"]["trains_per_player"])
     t = replace_once(t, "enum color { red, blue, green, locomotive, gray }",
                      "enum color { %s }" % ", ".join(colors + ["locomotive", "gray"]))

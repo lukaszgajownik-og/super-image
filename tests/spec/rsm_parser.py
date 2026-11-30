@@ -9,7 +9,7 @@
 # US-207 D-1 D-11: also the extensions for Ticket to Ride (tables, `faces`,
 # edge fields, step guards, `otherwise`, procedures and `do`, patterns,
 # `move x to z`, filters and graph functions) with the AST of section 13.4,
-# and E1038 - E1040.
+# and E1039 - E1041.
 
 from rsm_lexer import DslError, lex
 
@@ -833,7 +833,7 @@ class Parser:
                 self.expect_kw("from")
                 src = self.zone_ref()
                 if self.at("IDENT"):
-                    raise err("E1038", "component pattern after the source zone", self.tok)
+                    raise err("E1039", "component pattern after the source zone", self.tok)
                 self.expect_kw("to")
                 bottom = self.bottom_of()
                 dst = self.zone_ref()
@@ -843,9 +843,9 @@ class Parser:
                 name = self.ident("a procedure")
                 args = []
                 if self.at_p("("):
+                    if self.peek().kind == "PUNCT" and self.peek().text == ")":
+                        raise err("E1034", "empty parentheses after a procedure name", self.tok)
                     self.advance()
-                    if self.at_p(")"):
-                        raise self.unexpected("an argument")
                     args = [self.expr()]
                     while self.at_p(","):
                         self.advance()
@@ -925,9 +925,9 @@ class Parser:
                 self.expect_p(")")
             if not self.at_p("=", "+=", "-="):
                 if name in LOOP_WORDS:
-                    raise err("E1040", "`%s` does not exist: loops run over finite sets" % name, t)
+                    raise err("E1041", "`%s` does not exist: loops run over finite sets" % name, t)
                 if self.at("NL") or self.at("EOF") or self.at_p("}"):
-                    raise err("E1039", "a statement that is only a name or a call", t)
+                    raise err("E1040", "a statement that is only a name or a call", t)
                 raise self.unexpected("`=`, `+=` or `-=`")
             if args > 1:
                 raise err("E1010", "unexpected token (expected one key, found %d)" % args, t)

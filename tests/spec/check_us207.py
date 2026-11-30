@@ -180,7 +180,7 @@ def sketch_runs_with_params_at_their_bounds():
     _, ast = ast_of(SKETCH)
     endings = set()
     for over in ({"cards_per_draw": 1}, {"cards_per_draw": 3}, {"cards_per_draw": 5}, {"market_size": 1},
-                 {"market_size": 9}, {"starting_trains": 3}, {"max_turns": 1}, {"max_turns": 7},
+                 {"market_size": 9}, {"starting_trains": 3}, {"starting_trains": 99}, {"max_turns": 1}, {"max_turns": 7},
                  {"cards_per_draw": 5, "market_size": 9, "starting_trains": 3}):
         eng = Engine(ast, 2, over)
         for seed in range(6):
@@ -667,7 +667,7 @@ DETECTED = [
     ("E2015", "`move N` of a card kind without its fields",
      _sk("move 1 train_card(face) from market to hand(actor)", "move 1 ticket from market to hand(actor)")),
     ("E2009", "pattern with some but not all fields",
-     _sk("count(market, train_card(locomotive)) >= 3", "count(market, ticket(ashford)) >= 3")),
+     _sk("count(market, train_card(locomotive)) >= locomotive_limit", "count(market, ticket(ashford)) >= 3")),
     ("E2046", "`move x to z` with a local bound to an int",
      _sk("      if keep_3 {\n        move at(pending(actor), 3)", "      let x = 3\n      if keep_3 {\n        move x")),
     ("E2041", "procedures in a two-cycle", _sk("  procedure restock_deck {\n    if", "  procedure restock_deck {\n    do fill_market\n    if")),
@@ -684,7 +684,7 @@ GAPS = [
      _sk("connected(t.a, t.b, r for r in track if claimed_by(r) == seat(p))", "connected(t.a, t.b, r for r in town if true)")),
     ("E2008", "a step guard that is not bool (14.1 Turn)", _sk("when: count(pending(actor)) > 0", "when: count(pending(actor))")),
     ("E2008", "a pattern value of the wrong type (8.6)",
-     _sk("count(market, train_card(locomotive)) >= 3", "count(market, train_card(3)) >= 3")),
+     _sk("count(market, train_card(locomotive)) >= locomotive_limit", "count(market, train_card(3)) >= 3")),
     ("E2008", "a `faces` value of the wrong type (7.4)", _sk("ashford, dunmore, 9", "ashford, red, 9")),
     ("E2021", "`move x to z` in `final` (7.12)",
      _sk("        trail_bonus(p) = 1\n", "        trail_bonus(p) = 1\n        move top(train_deck) to discard\n")),
@@ -696,7 +696,9 @@ GAPS = [
 def validator_detects_mutations_of_the_new_constructs():
     # US-207 D-6: more mutations of the sketch than check_spec.py has.
     missed = []
-    for code, what, text in DETECTED + (GAPS if "--strict" in sys.argv else []):
+    # Fix round of US-207: rsm_validate.py now detects the former GAPS too,
+    # so they run without --strict.
+    for code, what, text in DETECTED + GAPS:
         codes = [c for c, _ in validate(parse(text.encode()))]
         if code not in codes:
             missed.append("%s (%s): got %s" % (what, code, codes))

@@ -15,7 +15,13 @@
 use std::fs;
 use std::path::PathBuf;
 
-const EXAMPLE_PATHS: [&str; 2] = ["games/nim/nim.rsm", "games/war/war.rsm"];
+// US-207: the sketch of section 17.2 is an example like Nim and War, but
+// not a corpus game (its data are invented, it runs only after US-208).
+const EXAMPLE_PATHS: [&str; 3] = [
+    "games/nim/nim.rsm",
+    "games/war/war.rsm",
+    "games/rail-sketch/rail_sketch.rsm",
+];
 
 fn read(relative: &str) -> String {
     // crates/rs-dsl -> repository root
@@ -168,9 +174,11 @@ fn spec_has_the_ticket_to_ride_extensions() {
         .nth(1)
         .and_then(|rest| rest.split("```text\n").nth(1))
         .unwrap_or_default();
-    assert!(
-        sketch.starts_with("dsl 0\n"),
-        "the sketch of section 17.2 must start with `dsl 0`"
+    let quoted = sketch.split("```").next().unwrap_or_default();
+    assert_eq!(
+        quoted,
+        read("games/rail-sketch/rail_sketch.rsm"),
+        "section 17.2 must quote games/rail-sketch/rail_sketch.rsm exactly"
     );
     assert!(
         spec.contains("| 0 | US-207 |"),
