@@ -1516,6 +1516,13 @@ impl Compiler<'_> {
                         "`player` is a type, not a set: all players are written `players`",
                     ));
                 }
+                None => {
+                    return Err(fault(
+                        ErrorCode::E2002,
+                        span,
+                        format!("unknown name `{name}`"),
+                    ));
+                }
                 _ => {
                     return Err(fault(
                         ErrorCode::E2008,
@@ -1814,6 +1821,23 @@ impl Compiler<'_> {
                 }
                 if let Some(z) = self.zone_of_expr(arg, scope, cx, depth) {
                     return Ok(ExKind::Count(z?));
+                }
+                // `count(pools)` with an unknown name is most likely a
+                // misspelt zone.
+                if let Expr::Name { name, span }
+                | Expr::Call {
+                    callee: name, span, ..
+                } = strip_paren(arg)
+                    && name != "players"
+                    && name != "neighbors"
+                    && scope.lookup(name).is_none()
+                    && !self.globals.contains_key(name)
+                {
+                    return Err(fault(
+                        ErrorCode::E2003,
+                        span.get(),
+                        format!("unknown zone `{name}`"),
+                    ));
                 }
                 return Ok(ExKind::CountSet(Box::new(self.set(arg, scope, cx, depth)?)));
             }
