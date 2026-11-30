@@ -449,6 +449,49 @@ fn hand(s: &State, p: i64) -> Vec<u32> {
     s.zone_ids("hand", Some(&ArgValue::Int(p))).unwrap()
 }
 
+// US-106 E-5 (sections 10.7, 12.2): an `owner` zone shows its faces only to
+// its owner, every zone shows its count, a `hidden` zone shows no faces;
+// an unordered zone lists faces in face order.
+#[test]
+fn observations_follow_visibility() {
+    let s = start(
+        &rules_from(&cards("  shuffle deck\n  deal 2 from deck to hand", false)),
+        2,
+        4,
+    );
+    let view = |seat: u32, zone: &str, key: Option<ArgValue>| {
+        rs_engine::observation(&s, seat)
+            .zones
+            .into_iter()
+            .find(|z| z.zone == zone && z.key == key)
+            .unwrap()
+    };
+    let own = view(1, "hand", Some(ArgValue::Int(1)));
+    let other = view(1, "hand", Some(ArgValue::Int(2)));
+    assert_eq!((own.count, other.count), (2, 2));
+    assert_eq!(other.components, None);
+    let faces: Vec<i64> = own
+        .components
+        .unwrap()
+        .iter()
+        .map(|f| match f.fields.as_slice() {
+            [(name, ArgValue::Int(n))] if name == "n" => *n,
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    let mut want: Vec<i64> = hand(&s, 1).iter().map(|id| i64::from(*id) + 1).collect();
+    want.sort_unstable();
+    assert_eq!(faces, want, "ids ascending: face order");
+    assert!(view(2, "hand", Some(ArgValue::Int(2))).components.is_some());
+    assert_eq!(view(1, "deck", None).components, None);
+    assert_eq!(view(1, "deck", None).count, 3);
+    assert_eq!(
+        view(9, "hand", Some(ArgValue::Int(1))).components,
+        None,
+        "an unknown seat owns nothing"
+    );
+}
+
 // US-106 E-1 (section 9.2): `deal N` gives N rounds, seats 1 to n, one
 // component at a time; it fails with E3001 before moving anything when N × n
 // is more than the source holds. `deal all` deals every component, the
