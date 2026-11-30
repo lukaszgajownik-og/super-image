@@ -307,6 +307,10 @@ proptest! {
         if let Some(i) = source[line_start..end].find("//") {
             end = line_start + i;
         }
+        // Nor right after a `/`, which the appended `//` would turn into `///`.
+        while source[..end].ends_with('/') {
+            end -= 1;
+        }
         let text = format!("{}{}", &source[..end], ["", "}", "{", "(", "\"", "//", "@"][cut % 7]);
         if let Ok(out) = rs_dsl::format_source(&text) {
             prop_assert_eq!(rs_dsl::format_source(&out).ok(), Some(out.clone()));
