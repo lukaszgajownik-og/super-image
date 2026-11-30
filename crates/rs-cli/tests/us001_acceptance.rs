@@ -435,7 +435,8 @@ fn scratch_core(tag: &str, crate_name: &str, injected: &str) -> PathBuf {
         .join(format!("{tag}-{crate_name}"));
     let _ = fs::remove_dir_all(&scratch);
     fs::create_dir_all(scratch.join("crates")).expect("mkdir");
-    for f in ["Cargo.toml", "rust-toolchain.toml"] {
+    // Cargo.lock too, so the offline build uses the locked versions.
+    for f in ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml"] {
         fs::copy(root.join(f), scratch.join(f)).expect("copy root file");
     }
     for name in CORE {

@@ -15,7 +15,8 @@ in the order of the gate; the wasm32 build is a step of its own.
 
 With --run, every `run:` step is executed in order from the repository
 root, the way GitHub runs a `shell: bash` step
-(`bash --noprofile --norc -eo pipefail`), with the workflow `env:`.
+(`bash --noprofile --norc -eo pipefail`), with the workflow `env:` and the
+step's own `env:`.
 """
 
 import os
@@ -113,8 +114,10 @@ def main():
         if "run" not in s:
             continue
         start = time.monotonic()
+        step_env = dict(env)
+        step_env.update({k: str(v) for k, v in (s.get("env") or {}).items()})
         p = subprocess.run(["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", s["run"]],
-                           cwd=ROOT, env=env, capture_output=True, text=True)
+                           cwd=ROOT, env=step_env, capture_output=True, text=True)
         secs = time.monotonic() - start
         check(p.returncode == 0, f"step `{s.get('name')}` exits 0 ({secs:.1f}s)")
         if p.returncode != 0:
