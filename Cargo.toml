@@ -19,6 +19,10 @@ rs-engine = { path = "crates/rs-engine" }
 clap = { version = "^4.6.10", default-features = false, features = ["std", "help", "usage", "error-context", "suggestions"] }
 serde = { version = "^1.0.229", features = ["derive"] }
 serde_json = { version = "^1.0.154", features = ["raw_value"] }
+# Dev-dependencies of the tests only (US-102 tests): property tests and an
+# independent JSON Schema validator for the AST schema.
+proptest = { version = "^1.12.0", default-features = false, features = ["std"] }
+jsonschema = { version = "^0.63.2", default-features = false }
 
 # Lints shared by every crate (`[lints] workspace = true`).
 # The quality gate runs clippy with `-D warnings`, so `warn` here fails CI.
