@@ -35,3 +35,13 @@ Wpisy dopisuje orkiestrator przy każdym merge'u story. Źródło dla raportu Re
 - Testy: FAIL w pierwszej rundzie (generator testera tylko ze specyfikacji, 40 000 wygenerowanych i 40 000 zmutowanych plików): 3 klasy łamiące `parse(format(x)) == parse(x)` — `///` za kodem, komentarz kończący się `\r`, pusta linia po usuniętym pustym `require`. Po poprawkach wszystkie testy testera przechodzą bez zmian w nich.
 - Rundy poprawek: 1.
 - Przekazane dalej (US-208): buildery formattera dla konstrukcji US-207 (`when`/`repeat`/`otherwise`, wzorce `move`, `move_one`, `do`, argumenty i filtr comprehension, `faces`, tabele, krawędzie z polami — prymitywy układu już są), rozszerzenie generatorów `us103_props.rs` i `gen103.rs`.
+
+## US-106 API maszyny stanów
+
+- Commity: `2e4c283`, `15dc0d4`, `c2896bd` (implementacja), `408dcdb` (testy testera), `130c0fe`, `46c74a4`, `27a0073` (runda poprawek), merge `c54d708`.
+- Produkt: `rs-engine` — kompilacja AST do IR (`Rules::compile`), `new_game`, `legal_actions` (kolejność kanoniczna §10.3), `apply`, `observation`, `is_terminal`, `outcome`, `check_invariants`, obserwator wykonania z fazami, generator §11 (strumień 0 dla zasad). Silnik nie zna żadnej gry (test). Zgodny z dwoma niezależnymi interpreterami Pythona na 5082 stanach, wszystkie wektory §11.5.
+- Review: CHANGES (1 blocker: rekurencyjny łańcuch wyzwalaczy przepełniał stos — abort procesu przy kilku tysiącach poziomów; 2 major: równość `State` przez adres `Arc`, limity rozmiaru gry spoza specyfikacji zgłaszane kodami o innym znaczeniu; 8 minor). Potwierdzenie po poprawkach wykonał orkiestrator (worktree reviewera usunięty przy sprzątaniu dysku): pełna bramka zielona na M1 po merge'u (544 testy), w tym `us106_t_trigger_chain` (łańcuch 20 000 wyzwalaczy na wątku 1 MiB w debug), `states_compare_by_content`, testy limitów E2048/E2049.
+- Testy: FAIL w pierwszej rundzie tylko przez blocker (potwierdzony testem); poza tym 40 000 zmutowanych AST bez paniki, arytmetyka z wyrocznią i128, własności proptest, obserwacje bez przecieku ukrytej informacji.
+- Rundy poprawek: 1.
+- Rozstrzygnięcia orkiestratora wprowadzone do specyfikacji: tekst komórki `(3, 1)`; miejsce spoza `1..=n` → E3007; `apply` sprawdza legalność tylko swojego kandydata (§10.4, normatywnie); łańcuchy wyzwalaczy dowolnej długości bez limitu stosu (jawny stos zadań, §10.5); limity E2048 (komórki siatki), E2049 (instancje stref i liczników), `MAX_INSTANCES = 1 048 576`; sąsiedzi komórki row-major (§7.5).
+- Przekazane dalej: przejście silnika na `rs_dsl::consteval` po merge'u US-104; indeks wyzwalaczy po strefie i klon `Core` przy koszcie (US-110; łańcuch 20 000 trwa ~56 s w debug); `ErrorCode` vs `rs_dsl::Code` (US-111); `count(A to B)` (US-208).
