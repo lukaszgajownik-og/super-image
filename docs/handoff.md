@@ -77,5 +77,6 @@ Uwagi z review i odbioru UX US-004, do zrobienia zanim powstanie pierwsze prawdz
 
 ## US-207 / US-208 Rozszerzenia DSL
 
-- Kolizja numeracji: US-102 dodało E1038 (zbyt głębokie zagnieżdżenie). US-207 przydzieliło E1038–E1040 — przy merge'u US-207 jej kody E1xxx przesuwają się na następne wolne numery (E1039–E1041), wraz z `spec_cases.py` i testami.
+- Numeracja: US-207 (zmergowane) ma E1039–E1041; przy merge'u US-102 dopisać wiersz E1038 w tabeli §15.1 i rozwiązać konflikty w `docs/dsl-spec.md` i `tests/spec/`.
+- US-208: implementuje konstrukcje z US-207 (§7.4–7.15, §8.5–8.7, §9.8–9.9, §10.10, §13.4); odświeżyć złote AST i schemat z US-102; szkic `games/rail-sketch/rail_sketch.rsm` jako plik testowy; narzędzia testera `tests/spec/rsm_exec.py`, `ttr_hand.py`, `check_us207.py` są niezależną wyrocznią.
 - Fixture `crates/rs-dsl/tests/data/spec_corpus.json` trzeba wygenerować ponownie po zmianie specyfikacji lub `tests/spec`: `python3 -I crates/rs-dsl/tests/spec_corpus.py > crates/rs-dsl/tests/data/spec_corpus.json`.

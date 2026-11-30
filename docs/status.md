@@ -35,7 +35,7 @@ Aktualizuje orkiestrator po każdym merge'u. Statusy: `todo`, `w toku`, `review`
 | US-203 | Test różnicowy | M2 Wsiąść do Pociągu | todo | | |
 | US-204 | Powtórki wzorcowe | M2 Wsiąść do Pociągu | todo | | |
 | US-205 | Pomiar wydajności | M2 Wsiąść do Pociągu | todo | | |
-| US-207 | Rozszerzenie specyfikacji DSL dla Wsiąść do Pociągu | M2 Wsiąść do Pociągu | w toku | us-207 | Implementer (równolegle z M1) |
+| US-207 | Rozszerzenie specyfikacji DSL dla Wsiąść do Pociągu | M2 Wsiąść do Pociągu | zrobione | m1-dsl-engine | 1 runda poprawek (2 major review, 1 major UX); szkic zgodny z kontraktem na 14 733 krokach |
 | US-208 | Implementacja rozszerzeń DSL | M2 Wsiąść do Pociągu | todo | | Nowa story |
 | US-206 | Prywatność korpusu | M2 Wsiąść do Pociągu | todo | | |
 | US-301 | Wbudowane niezmienniki | M3a Fuzzer | todo | | |
