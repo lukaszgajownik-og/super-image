@@ -13,11 +13,16 @@ publish = false
 [workspace.dependencies]
 rs-dsl = { path = "crates/rs-dsl" }
 rs-engine = { path = "crates/rs-engine" }
-# External crates are pinned to exact versions so every machine and CI run
-# builds the same code (N-1). Bump them deliberately, in a commit of their own.
-clap = { version = "=4.6.10", default-features = false, features = ["std", "help", "usage", "error-context", "suggestions"] }
-serde = { version = "=1.0.229", features = ["derive"] }
-serde_json = { version = "=1.0.154", features = ["raw_value"] }
+# External crates use caret (`^`) ranges; Cargo.lock pins the exact versions
+# and CI checks it with `--locked`, so every machine and CI run builds the
+# same code (N-1). Bump a version deliberately, in a commit of its own.
+clap = { version = "^4.6.10", default-features = false, features = ["std", "help", "usage", "error-context", "suggestions"] }
+serde = { version = "^1.0.229", features = ["derive"] }
+serde_json = { version = "^1.0.154", features = ["raw_value"] }
+# Dev-dependencies of the tests only (US-102 tests): property tests and an
+# independent JSON Schema validator for the AST schema.
+proptest = { version = "^1.12.0", default-features = false, features = ["std"] }
+jsonschema = { version = "^0.63.2", default-features = false }
 
 # Lints shared by every crate (`[lints] workspace = true`).
 # The quality gate runs clippy with `-D warnings`, so `warn` here fails CI.
@@ -55,3 +60,10 @@ forbidden-for-core = ["rs-cli", "rs-report", "rs-translate", "rs-sim"]
 # in the same change that adds the dependency. Dev-dependencies of core
 # crates are not restricted, they never reach the browser build.
 [workspace.metadata.rulesmith.core-allowed-external]
+serde = "rs-dsl: the AST is serialised to and read from the canonical JSON of the spec (D-5, section 13); derive only, no I/O"
+serde_core = "rs-dsl: the core traits of serde, which serde re-exports"
+serde_derive = "rs-dsl: proc macro behind serde's derive for the AST types; runs at compile time only"
+proc-macro2 = "rs-dsl: needed by serde_derive at compile time"
+quote = "rs-dsl: needed by serde_derive at compile time"
+syn = "rs-dsl: needed by serde_derive at compile time"
+unicode-ident = "rs-dsl: needed by proc-macro2 and syn at compile time"

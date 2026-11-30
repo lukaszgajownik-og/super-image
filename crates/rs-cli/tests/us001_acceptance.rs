@@ -109,14 +109,34 @@ fn tree_names_at_depth(out: &str, depth: char) -> BTreeSet<String> {
 }
 
 fn cargo_tree(package: &str, extra: &[&str]) -> String {
+    cargo_tree_edges(package, "normal,build,dev", extra)
+}
+
+fn cargo_tree_edges(package: &str, edges: &str, extra: &[&str]) -> String {
     let root = workspace_root();
     let out = run(cargo()
         .current_dir(&root)
         .args(["tree", "--offline", "-p", package, "--prefix", "depth"])
-        .args(["-e", "normal,build,dev"])
+        .args(["-e", edges])
         .args(extra));
     assert!(out.status.success(), "cargo tree failed\n{}", text(&out));
     String::from_utf8_lossy(&out.stdout).into_owned()
+}
+
+/// External crates the core may reach (US-002):
+/// `[workspace.metadata.rulesmith.core-allowed-external]`.
+fn core_allowed_external() -> BTreeSet<String> {
+    let manifest = manifest_without_comments(&workspace_root().join("Cargo.toml"));
+    toml_table(
+        &manifest,
+        "workspace.metadata.rulesmith.core-allowed-external",
+    )
+    .iter()
+    .filter_map(|l| {
+        l.split_once('=')
+            .map(|(k, _)| k.trim_matches('"').to_owned())
+    })
+    .collect()
 }
 
 // ---------------------------------------------------------------------------
@@ -223,6 +243,28 @@ fn direct_deps(package: &str) -> BTreeSet<String> {
     tree_names_at_depth(&cargo_tree(package, &["--depth", "1"]), '1')
 }
 
+/// Workspace crates among `names`.
+fn workspace_crates(names: BTreeSet<String>) -> BTreeSet<String> {
+    names
+        .into_iter()
+        .filter(|n| ALL_CRATES.contains(&n.as_str()))
+        .collect()
+}
+
+/// Crates that `package` reaches through normal and build dependencies:
+/// what ends up in the browser build. Dev-dependencies of the core are not
+/// restricted (US-002, CLAUDE.md).
+fn shipped_deps(package: &str) -> BTreeSet<String> {
+    cargo_tree_edges(package, "normal,build", &[])
+        .lines()
+        .filter_map(|l| {
+            let l = l.trim_start_matches(|c: char| c.is_ascii_digit());
+            l.split_whitespace().next().map(str::to_owned)
+        })
+        .filter(|n| !n.is_empty() && !n.starts_with('[') && n != package)
+        .collect()
+}
+
 fn all_deps(package: &str) -> BTreeSet<String> {
     let out = cargo_tree(package, &[]);
     out.lines()
@@ -238,33 +280,43 @@ fn set(items: &[&str]) -> BTreeSet<String> {
     items.iter().map(|s| (*s).to_owned()).collect()
 }
 
-// US-001 N-4
+// US-001 N-4: rs-dsl depends on no workspace crate. Since US-002 (and the
+// serde derive of US-102) a core crate may use the external crates of
+// `core-allowed-external`; that part is checked below.
 #[test]
-fn rs_dsl_has_no_dependencies() {
-    assert_eq!(direct_deps("rs-dsl"), set(&[]));
-    assert_eq!(all_deps("rs-dsl"), set(&[]));
+fn rs_dsl_depends_on_no_workspace_crate() {
+    assert_eq!(workspace_crates(direct_deps("rs-dsl")), set(&[]));
+    assert_eq!(workspace_crates(all_deps("rs-dsl")), set(&[]));
 }
 
 // US-001 N-4
 #[test]
 fn rs_engine_depends_only_on_rs_dsl() {
-    assert_eq!(direct_deps("rs-engine"), set(&["rs-dsl"]));
-    assert_eq!(all_deps("rs-engine"), set(&["rs-dsl"]));
+    assert_eq!(workspace_crates(direct_deps("rs-engine")), set(&["rs-dsl"]));
+    assert_eq!(workspace_crates(all_deps("rs-engine")), set(&["rs-dsl"]));
 }
 
 // US-001 N-4
 #[test]
 fn rs_bots_depends_only_on_rs_engine() {
-    assert_eq!(direct_deps("rs-bots"), set(&["rs-engine"]));
-    assert_eq!(all_deps("rs-bots"), set(&["rs-dsl", "rs-engine"]));
+    assert_eq!(
+        workspace_crates(direct_deps("rs-bots")),
+        set(&["rs-engine"])
+    );
+    assert_eq!(
+        workspace_crates(all_deps("rs-bots")),
+        set(&["rs-dsl", "rs-engine"])
+    );
 }
 
-// US-001 N-4: nothing in the core may reach outside the core.
+// US-001 N-4: nothing the core ships may reach outside the core, except the
+// reviewed external crates of `core-allowed-external` (US-002).
 #[test]
 fn core_dependency_closure_stays_inside_core() {
-    let core = set(&CORE);
+    let mut allowed = set(&CORE);
+    allowed.extend(core_allowed_external());
     for name in CORE {
-        let outside: Vec<_> = all_deps(name).difference(&core).cloned().collect();
+        let outside: Vec<_> = shipped_deps(name).difference(&allowed).cloned().collect();
         assert!(
             outside.is_empty(),
             "{name} reaches outside the core: {outside:?}"
@@ -373,7 +425,9 @@ fn copy_dir(from: &Path, to: &Path) {
 }
 
 /// Copies the root manifest, the toolchain file and the three core crates
-/// into a fresh directory and appends `injected` to `crate_name`'s lib.rs.
+/// (without their `target` and `tests` directories, so only the library is
+/// built, with the files it includes) into a fresh directory and appends
+/// `injected` to `crate_name`'s lib.rs.
 fn scratch_core(tag: &str, crate_name: &str, injected: &str) -> PathBuf {
     let root = workspace_root();
     let scratch = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
@@ -381,14 +435,25 @@ fn scratch_core(tag: &str, crate_name: &str, injected: &str) -> PathBuf {
         .join(format!("{tag}-{crate_name}"));
     let _ = fs::remove_dir_all(&scratch);
     fs::create_dir_all(scratch.join("crates")).expect("mkdir");
-    for f in ["Cargo.toml", "rust-toolchain.toml"] {
+    // Cargo.lock too, so the offline build uses the locked versions.
+    for f in ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml"] {
         fs::copy(root.join(f), scratch.join(f)).expect("copy root file");
     }
     for name in CORE {
         let src = root.join("crates").join(name);
         let dst = scratch.join("crates").join(name);
-        copy_dir(&src.join("src"), &dst.join("src"));
-        fs::copy(src.join("Cargo.toml"), dst.join("Cargo.toml")).expect("copy manifest");
+        fs::create_dir_all(&dst).expect("mkdir");
+        for entry in fs::read_dir(&src).expect("read_dir") {
+            let entry = entry.expect("entry");
+            let (from, to) = (entry.path(), dst.join(entry.file_name()));
+            if from.is_dir() {
+                if entry.file_name() != "target" && entry.file_name() != "tests" {
+                    copy_dir(&from, &to);
+                }
+            } else {
+                fs::copy(&from, &to).expect("copy");
+            }
+        }
     }
     let lib = scratch.join("crates").join(crate_name).join("src/lib.rs");
     let mut code = read(&lib);

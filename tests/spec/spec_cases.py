@@ -170,6 +170,11 @@ CASES = [
     ("else on a new line", "3.3", base(stmt="if true {\n        shuffle deck\n      }\n      else {\n        shuffle deck\n      }"), "E1015", False),
     ("elif", "4.3", base(stmt="if true {\n        shuffle deck\n      } elif false {\n        shuffle deck\n      }"), "E1015", False),
     ("two items on one line", "3.3", base(stmt="shuffle deck shuffle deck"), "E1035", False),
+    # US-102 rulings on the first error (sections 3.2, 3.3, 3.5, 5.2).
+    ("`}` where a line must end", "3.3", swap("  count: 2\n}\n", "  count: 2\n} }\n"), "E1010", False),
+    ("second item in a one-line block", "3.3", swap("zone supply { visibility: public }", "zone supply { visibility: public public }"), "E1035", False),
+    ("known property without `:`", "5.2", swap('title: "G"', 'title "G"'), "E1010", False),
+    ("code after dsl 0", "3.2", swap("dsl 0", "dsl 0 0"), "E1035", None),
     # -- comments (3.4, 3.5) ---------------------------------------------------
     ("block comment", "3.4", swap("game g {", "/* c */\ngame g {"), "E1032", None),
     ("doc above a statement", "3.4", base(stmt="/// Doc.\n      score(actor) += 1"), "E1031", True),
@@ -182,6 +187,7 @@ CASES = [
     ("@assume without a string", "3.5", base(stmt="@assume A1 x\n      score(actor) += 1"), "E1029", None),
     ("@assume with two strings", "3.5", base(stmt='@assume A1 "x" "y"\n      score(actor) += 1'), "E1029", None),
     ("unknown annotation", "3.5", base(stmt='@note A1 "x"\n      score(actor) += 1'), "E1030", None),
+    ("@ without a name", "3.5", base(stmt='@ A1 "x"\n      score(actor) += 1'), "E1029", None),
     # -- expressions (4.4) -----------------------------------------------------
     ("and/or mixed", "4.4", base(when="true and false or true"), "E1016", True),
     ("or/and mixed", "4.4", base(when="true or false and true"), "E1016", True),

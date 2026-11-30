@@ -799,11 +799,15 @@ fn write(path: &Path, code: &str) {
 }
 
 fn clippy_all_targets(scratch: &Path, name: &str) -> std::process::Output {
+    // `--keep-going`: a failing test target must not stop Cargo from
+    // checking the others, or which probes are reported depends on the
+    // order Cargo schedules the crate's test targets in.
     run(cargo()
         .current_dir(scratch)
         .args([
             "clippy",
             "--offline",
+            "--keep-going",
             "-p",
             name,
             "--all-targets",

@@ -101,7 +101,7 @@ def _is_doc_line(stripped):
 
 
 def check_header(text):
-    """Section 3.2. Returns nothing; raises E1001 / E1002 / E1031."""
+    """Section 3.2. Returns nothing; raises E1001 / E1002 / E1031 / E1035."""
     for number, line in enumerate(text.split("\n"), start=1):
         stripped = line.strip(" \t")
         if stripped == "":
@@ -118,10 +118,15 @@ def check_header(text):
         m = re.match(r"dsl(?:[ \t]+(.*))?$", code_part)
         if not m or m.group(1) is None or m.group(1).strip() == "":
             raise DslError("E1002", "missing DSL version header", number, 1)
-        value = m.group(1).strip(" \t")
+        rest = m.group(1).strip(" \t")
+        value = re.split(r"[ \t]+", rest, maxsplit=1)[0]
         if value != "0":
             col = line.index(value) + 1
             raise DslError("E1001", "unsupported DSL version", number, col)
+        if rest != value:
+            # Only a `//` comment may follow `dsl 0` (section 3.2).
+            col = line.index(rest[len(value):].lstrip(" \t"), line.index(value) + 1) + 1
+            raise DslError("E1035", "code after `dsl 0`", number, col)
         return
     raise DslError("E1002", "missing DSL version header", 1, 1)
 
@@ -159,8 +164,11 @@ _ANNOT = re.compile(r'@assume A([1-9][0-9]*) (".*)$')
 
 def _lex_annotation(stripped, number, col):
     """Section 3.5."""
-    m = re.match(r"@([A-Za-z_][A-Za-z0-9_]*)", stripped)
+    m = re.match(r"@([A-Za-z0-9_]*)", stripped)
     name = m.group(1) if m else ""
+    if name == "":
+        # An `@` that no name follows is a malformed annotation (section 3.5).
+        raise DslError("E1029", "malformed annotation", number, col)
     if name != "assume":
         raise DslError("E1030", "unknown annotation", number, col)
     m = _ANNOT.match(stripped)

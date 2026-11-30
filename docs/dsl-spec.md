@@ -164,6 +164,7 @@ dsl 0
   - directly after a comma, where the newline is ignored, so a long list breaks after a comma.
 - Blank lines are allowed between items. They carry no meaning. The formatter keeps one blank line where the source has one or more, and removes blank lines directly after `{` and directly before `}`.
 - `{` must be on the same line as the header it opens (`E1011` otherwise). `}` ends a block. `else` must be on the same line as the `}` before it (`E1015` otherwise).
+- After an item its line must end. Another token there starts a second item on the line, `E1035`; `}` is not an item, so `}` there is `E1010` (expected end of line), as in `} }`. In a one-line block `{ X }` the token after `X` must be `}`: any other token is a second item, `E1035` (`{ visibility: public public }`), and the end of the line is `E1010` (expected `}`).
 
 ### 3.4 Comments and doc comments
 
@@ -181,7 +182,7 @@ An annotation is a line that starts with `@`. v0 defines one annotation, `@assum
 @assume A1 "A player may not pass. The rules never mention passing."
 ```
 
-- Shape: `@assume`, a space, an id, a space, a string literal, end of line. Anything else on an `@assume` line is `E1029`. Any other annotation name is `E1030`.
+- Shape: `@assume`, a space, an id, a space, a string literal, end of line. Anything else on an `@assume` line is `E1029`. Any other annotation name is `E1030`; an `@` that no name follows (`@ A1 "..."`) is a malformed annotation, `E1029`.
 - The id is `A` followed by a positive decimal number without leading zeros (`A1`, `A2`, `A17`). It is unique in the file (`E2030`). Ids are stable across versions of the file and the number of a removed assumption is never reused, because the questions file (US-504) and the report refer to them.
 - The text says in one or two English sentences what was assumed and why something had to be assumed.
 - An annotation applies to the item directly below it: a declaration, a property, a statement or a condition line. Several annotations may stand above one item. An annotation followed by a blank line, a comment line, `}` or the end of the file is `E1029`. Between the doc comment of a declaration and the declaration itself, annotations come after the doc comment lines:
@@ -460,6 +461,8 @@ Two restrictions that the grammar alone does not express, both checked by the pa
 
 - `and` and `or` must not appear at the same parenthesis level (`E1016`, help: add parentheses). `a and b and c` and `a or b or c` are fine. `not` binds tighter than both.
 - A comparison cannot be an operand of another comparison: `a < b < c` is `E1017`. (The grammar already makes `cmp_expr` non-associative; the dedicated code gives a better message.)
+
+Nesting is limited to 20 levels (`E1038`), so that no file can make a recursive parser or a recursive reader of the AST run out of stack, and the JSON of every AST the parser accepts stays within the 128 levels that common JSON readers allow (section 13.1). The section block is level 1. Every block inside it adds one level: a declaration body, `require`, `cost`, `effect`, `final`, and the block of `if`, `else if`, `else` and `for`. In an expression, the expression itself is at the level of its item, and each of these adds one level for what it contains: parentheses, a call or comprehension (its arguments), unary `-` and `not`, a comparison or `in`, and every operator of a chain (`and`, `or`, `+`, `-`, `*`, `/`, `mod`, `.`), so `a + b + c` is two levels deeper than `a`. A range `A to B` and the key of a zone or counter reference add none. The limit is the same for every construct: a file with exactly 20 levels parses, a file with 21 is `E1038`, reported where the 21st level starts. Real rules stay far below it: Nim reaches 5 levels, War 6, and the route-building sketch of section 17.2 (`games/rail-sketch/rail_sketch.rsm`) at most 11, at `if connected(t.a, t.b, r for r in track if claimed_by(r) == seat(p))` in `scoring.final`.
 
 Precedence, from loosest to tightest: `or`; `and`; `not`; comparisons and `in`; `+ -`; `* / mod`; unary `-`; `.` and calls. Binary operators of the same level associate to the left.
 
@@ -1646,7 +1649,8 @@ The canonical form of a game is its AST in JSON (D-5). The text syntax is its re
 - Lists keep source order. Every field of a node is always present: an optional part is `null`, `[]` or `{}`, never missing, so consumers never test for presence (as in the US-004 envelope). The only objects with variable keys are maps: `property_trivia`, `section_trivia`, and action `args` (section 12.1). A map holds exactly the keys it needs.
 - Names are strings. Integers are JSON numbers (literals are limited to 2^53 − 1, section 3.8). Strings and doc texts are JSON strings after unescaping.
 - The AST is syntactic: names are not resolved. `heap(which)` is a call node whether `heap` is a zone, a counter or a function; the validator resolves it.
-- Every node may carry `"span": {"line", "column", "end_line", "end_column"}` (1-based, end exclusive, columns in Unicode scalar values). Two ASTs are **equal** when they are equal after removing every `span`. This is the equality in `parse(format(x)) == parse(x)` (US-103).
+- Every node may carry `"span": {"line", "column", "end_line", "end_column"}` (1-based, end exclusive, columns in Unicode scalar values). The parser writes it on every object except the root, maps and trivia entries: declarations and sections from their keyword to the closing `}`, statements, expressions, types, fields, zone refs, `@assume` entries and the other small objects of section 13.3. A reader must accept an AST without spans. Two ASTs are **equal** when they are equal after removing every `span`. This is the equality in `parse(format(x)) == parse(x)` (US-103).
+- **Depth.** The nesting limit of section 4.4 bounds the JSON too: the JSON of every AST the parser accepts is at most 90 levels of objects and arrays deep (nested `if`s are the deepest, 4 levels of JSON each). A reader that accepts 128 levels, the default limit of serde_json, reads every such AST; a reader must not need more than that, and a tool that writes an AST by other means than the parser keeps to the same limit.
 
 **Trivia.** Everything the formatter needs to reproduce a canonical file byte for byte is in the AST and part of equality. A *trivia object* has these fields:
 
@@ -1654,18 +1658,18 @@ The canonical form of a game is its AST in JSON (D-5). The text syntax is its re
 |---|---|
 | `assume` | list of `{"id", "text"}`, the `@assume` lines above the item |
 | `comments` | list of `//` comments on the lines directly above the item (after its doc comment and annotations are taken out); each entry is the text after `//`, verbatim |
-| `trailing_comment` | text after `//` of a comment at the end of the item's line, or `null` |
-| `blank_line_before` | `true` if one or more blank lines separate the item from the item before it |
+| `trailing_comment` | text after `//` of a comment at the end of the item's first line, or `null`; for an item that opens a multi-line block, the comment after its `{` |
+| `blank_line_before` | `true` if one or more blank lines separate the item from the item before it; always `false` for the first item of a block and for sections (see below) |
 | `end_comments` | only for items that open a block: `//` comments after the last item of the block, before `}` |
 
 Where trivia live:
 
-- **Declarations, statements and `require` conditions** are nodes and carry the trivia fields themselves, declarations also `doc` (string or `null`). Nodes that open a block (declarations with `{ }`, `if`, `for`) carry `end_comments`. The `else if` and `else` branches of an `if` carry `end_comments` of their own block in their branch object.
-- **Properties and sub-blocks** (`title:`, `count:`, `copies:`, `start:`, `visibility:`, `ordered:`, `order:`, `when:`, `repeat:`, `choose:`, `otherwise:`, `on:`, `outcome:`, `rank_by:`, `width:`, `height:`, `cell`, and the blocks `require`, `cost`, `effect`, `final`, `faces`) are not nodes. Their trivia go into the map `property_trivia` of the node that owns the block, keyed by the property key or the block keyword. The map has an entry only for an item whose trivia are not all empty (empty lists, `null`, `false`), so it is usually `{}`. The owners are `game`, `players`, `token`, `card`, `grid`, `zone`, `turn`, `step`, `action`, `trigger`, `condition` and `scoring`. In Nim, the `@assume A1` above `choose:` is in the step: `{"node": "step", "name": "main", "choose": ["take"], ..., "property_trivia": {"choose": {"assume": [{"id": "A1", "text": "A player may not pass. The rules never mention passing."}], "comments": [], "trailing_comment": null, "blank_line_before": false}}}`.
+- **Declarations, statements and `require` conditions** are nodes and carry the trivia fields themselves, declarations also `doc` (string or `null`). Declarations whose body is a block (`token`, `card`, `graph`, `edge` types, `grid`, `zone`, `step`, `action`, `trigger`, `condition`, and `table` and `procedure` of section 13.4) and `for` carry `end_comments`; `enum` and `node` take a name list, not a block, so comments inside it follow the list rule below. Every branch of an `if`, the first one included, and its `else` carry the `end_comments` of their own block in their branch object; the `if` node itself has none, and its `trailing_comment` is the comment after the first `{`. An `edge_item` is a declaration (section 4.2), so each edge is a node `{"node": "edge", ...}` with `doc` and trivia.
+- **Properties and sub-blocks** (`title:`, `count:`, `copies:`, `start:`, `visibility:`, `ordered:`, `order:`, `when:`, `repeat:`, `choose:`, `otherwise:`, `on:`, `outcome:`, `rank_by:`, `width:`, `height:`, `cell`, and the blocks `require`, `cost`, `effect`, `final`, `faces`) are not nodes. Their trivia go into the map `property_trivia` of the node that owns the block, keyed by the property key or the block keyword. An entry has the trivia fields, and `end_comments` only for the blocks `require`, `cost`, `effect`, `final` and `faces`. The map has an entry only for an item whose trivia are not all empty (empty lists, `null`, `false`), so it is usually `{}`. The owners are `game`, `players`, `token`, `card`, `grid`, `zone`, `turn`, `step`, `action`, `trigger`, `condition` and `scoring`. In Nim, the `@assume A1` above `choose:` is in the step: `{"node": "step", "name": "main", "choose": ["take"], ..., "property_trivia": {"choose": {"assume": [{"id": "A1", "text": "A player may not pass. The rules never mention passing."}], "comments": [], "trailing_comment": null, "blank_line_before": false}}}`.
 - **Sections.** Trivia around a section header (comments above `params {`, a trailing comment after `{`, comments before its closing `}`) go into the root map `section_trivia`, keyed by the section keyword, with entries like `property_trivia` plus `end_comments`. The `doc` and `assume` of `game` stay in the `game` node.
 - **The file.** `header_comments` holds the `//` comments above `dsl 0`, `header_trailing_comment` a comment after it on the same line, and the root `end_comments` the comments after the last section.
-- **Comments inside a list or parentheses** (between enum values, card fields, action parameters, names of `choose:` or `rank_by:`, inside a parenthesised expression) have no position of their own. The parser appends them, in order, to the `comments` of the item that contains the list, and the formatter writes them above that item. So `parse(format(x)) == parse(x)` still holds; only their position changes.
-- `blank_line_before` of the first item of a block and of the first section is `false` after formatting, and sections are always separated by one blank line, so the formatter ignores those values.
+- **Comments inside a list or parentheses** (between enum values, card fields, action parameters, names of `choose:` or `rank_by:`, inside a parenthesised expression) have no position of their own. The parser appends them, in order, to the `comments` of the item that contains the list, and the formatter writes them above that item. So `parse(format(x)) == parse(x)` still holds; only their position changes. The same holds for the other comments without a position of their own: a comment after the closing `}` of a multi-line item (`}  // done`), and a comment after the `{` of an `else if` or `else` go to the `comments` of the item, a section included.
+- The formatter writes no blank line after `{` and always one between sections, so the parser sets `blank_line_before` to `false` for the first item of every block and for every section, whatever the source has; otherwise `parse(format(x)) == parse(x)` would fail for a file that is not canonical.
 
 For a file in canonical form (section 3.10), `format(parse(x)) == x` byte for byte. The corpus files are in canonical form.
 
@@ -1696,7 +1700,7 @@ For a file in canonical form (section 3.10), `format(parse(x)) == x` byte for by
 }
 ```
 
-An absent optional section is `[]` (or `null` for `scoring`). For a single `count: 2`, `min` and `max` are both 2. A `scoring` section is `{"final": <list of statements> | null, "rank_by": <list of counter names>, "property_trivia": {}}`; `turn` is `{"order", "steps", "property_trivia"}`.
+An absent optional section is `[]` (or `null` for `scoring`). The parser does not check that required sections are present (that is `E2001`, section 14), so an absent `game`, `players` or `turn` is `null` too. For a single `count: 2`, `min` and `max` are both 2. A `scoring` section is `{"final": <list of statements> | null, "rank_by": <list of counter names>, "property_trivia": {}}`; `turn` is `{"order", "steps", "property_trivia"}`.
 
 ### 13.3 Nodes
 
@@ -1709,7 +1713,7 @@ Declarations (each also carries `doc`, the trivia fields of section 13.1 and `sp
 | `token` | `name`, `copies` (expr or `null`), `start` (zone ref) |
 | `card` | `name`, `fields` (list of `{"name", "type"}`), `copies`, `start`, `faces` (list of `face` rows, or `null` without `faces`; section 13.4) |
 | `counter` | `name`, `per` (name or `null`), `min`, `max`, `default` (exprs) |
-| `graph` | `name`, `nodes` (list of `{"node": "node_type", "name", "values"}`), `edges` (list of `{"node": "edge_type", "name", "fields", "edges"}`; the edge rows are `edge` nodes of section 13.4) |
+| `graph` | `name`, `nodes` (list of `{"node": "node_type", "name", "values"}`), `edges` (list of `{"node": "edge_type", "name", "fields", "edges"}`; the edge rows are `edge` nodes of section 13.4); node types, edge types and edges are declarations with `doc` and trivia, edge types also `end_comments` |
 | `grid` | `name`, `cell`, `width`, `height` |
 | `zone` | `name`, `per`, `visibility` (name), `ordered` (bool) |
 | `step` | `name`, `when` (expr or `null`), `repeat` (bool), `choose` (list of names), `otherwise` (name or `null`) |
@@ -1719,7 +1723,9 @@ Declarations (each also carries `doc`, the trivia fields of section 13.1 and `sp
 | `invariant` | `name`, `expr` |
 | `goal` | `name`, `metric` (`{"name", "args": [{"name": <name or null>, "value": <goal value or name or null>}]}`), `op` (`">="`, ..., or `"in"`), `value`, `min`, `max`. Goal values are `{"value": <int>, "unit": null \| "percent" \| "pp"}`. All three fields are always present: with a comparison `value` is set and `min`, `max` are `null`; with `in`, `value` is `null` and `min`, `max` are set |
 
-Types: `{"node": "int_type", "min", "max"}`, `{"node": "bool_type"}`, `{"node": "named_type", "name"}`. Zone refs: `{"zone": <name>, "key": <expr> | null}`.
+Types: `{"node": "int_type", "min", "max"}`, `{"node": "bool_type"}`, `{"node": "named_type", "name"}`. Zone refs: `{"zone": <name>, "key": <expr> | null}`. `@assume` entries: `{"id", "text"}`.
+
+The parser is syntactic in names that the grammar reads as `IDENT`: `visibility`, `order`, the event of `on:` and the kind of `outcome:` are any names in the AST, and the validator (US-104) checks them.
 
 Statements:
 
@@ -1731,7 +1737,7 @@ Statements:
 | `let` | `name`, `value` (expr) |
 | `let_roll` | `name`, `min`, `max` |
 | `assign` | `target` (`{"name", "key"}`), `op` (`"="`, `"+="`, `"-="`), `value` |
-| `if` | `branches` (list of `{"cond", "body", "end_comments"}`), `else` (`{"body", "end_comments"}` or `null`) |
+| `if` | `branches` (list of `{"cond", "body", "end_comments"}`, the first one included), `else` (`{"body", "end_comments"}` or `null`) |
 | `for` | `var`, `over` (set expr), `body` |
 
 Expressions:
@@ -1908,6 +1914,7 @@ The help texts are the typical `= help:` lines (US-004 format). Where the fix de
 | `E1035` | more than one item on a line, or code after `dsl 0` | put each item on its own line |
 | `E1036` | text in an expression | use an enum value |
 | `E1037` | name longer than 64 characters | shorten the name |
+| `E1038` | blocks or expressions nested more than 20 levels deep (section 4.4) | simplify the nesting |
 | `E1039` | component pattern after the source zone | write the pattern before `from`: `move 2 train_card(red) from hand(actor) to discard` |
 | `E1040` | a statement that is only a name or a call | call a procedure with `do <name>`; change a counter with `=`, `+=` or `-=` |
 | `E1041` | `while`, `loop`, `break` or `continue` | loop over a finite set with `for x in 1 to N` and test the condition with `if` |
@@ -2577,4 +2584,5 @@ Change log:
 | Version | Story | Change |
 |---|---|---|
 | 0 | US-101 | First version |
+| 0 | US-102 | `E1038` and the nesting limit of 20 levels of section 4.4, the same for every construct; the depth contract of section 13.1. Rulings on the first error: `}` where an item's line must end is `E1010`, a second item in a one-line block `E1035`, `@` without a name `E1029` (sections 3.3, 3.5). Section 13: edges are nodes with `doc` and trivia, `end_comments` of `if` live in its branches, comments without a place of their own go to `comments`, `blank_line_before` is fixed to `false` for first items and sections, spans on every object, absent required sections are `null`. The JSON Schema is `crates/rs-dsl/schema/ast.schema.json` |
 | 0 | US-207 | Constructs for Ticket to Ride (section 18.1): tables; cards with `faces`; copies per face; edge fields and `parallel`; step `when:`, `repeat:`, `otherwise:`; `procedures` and `do`; the `turn_end` event; component patterns in `move` and `count`; `at` and `move x to z`; zones as sets; comprehension filters; `connected` and `longest_trail`. Outcome, visibility, event and order words became contextual values. Codes `E1039` – `E1041`, `E2040` – `E2047`, `E3014` – `E3017`; `E1034` also covers procedures. AST: section 13.4. The parser code between `E1037` and `E1039` belongs to US-102 (nesting too deep). Fix round: end conditions before a turn that cannot start (`E3016`, section 10.10); filters and the step budget (sections 8.5, 10.8); the sketch moved to `games/rail-sketch/rail_sketch.rsm`; canonical choices (section 3.10); `do name()` is `E1034`; `emptied` without a zone is `E2038` |

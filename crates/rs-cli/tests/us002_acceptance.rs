@@ -557,6 +557,7 @@ fn every_core_crate_root_has_the_full_set_of_lint_attributes() {
             "clippy::indexing_slicing",
             "clippy::string_slice",
             "clippy::unreachable",
+            "clippy::arithmetic_side_effects",
         ] {
             assert!(
                 deny.split(',').any(|l| l == lint),
@@ -861,17 +862,36 @@ fn ci_rejects_external_core_dependency_missing_from_the_allowlist() {
         (
             "allowlisted crate, its non-default feature pulls more: rs-dsl -> serde/derive",
             Box::new(|ws: &Mutable| {
-                add_to_table(
+                // rs-dsl uses serde with derive since US-102: take the derive
+                // and what it pulls off the allowlist, and ask for it only
+                // through an optional feature of rs-dsl.
+                replace_once(
                     &ws.manifest("rs-dsl"),
-                    "dependencies",
-                    "serde = { version = \"1\", default-features = false }",
+                    "serde.workspace = true\n",
+                    "serde = { version = \"1\", default-features = false }\n",
                 );
                 add_to_table(
                     &ws.manifest("rs-dsl"),
                     "features",
                     "derive = [\"serde/derive\"]",
                 );
-                ws.allow_external("serde = \"test\"\nserde_core = \"test\"");
+                let root = ws.root_manifest();
+                let kept: Vec<String> = read(&root)
+                    .lines()
+                    .filter(|l| {
+                        ![
+                            "serde_derive",
+                            "proc-macro2",
+                            "quote",
+                            "syn",
+                            "unicode-ident",
+                        ]
+                        .iter()
+                        .any(|c| l.starts_with(&format!("{c} = ")))
+                    })
+                    .map(str::to_owned)
+                    .collect();
+                write(&root, &(kept.join("\n") + "\n"));
             }),
         ),
         (

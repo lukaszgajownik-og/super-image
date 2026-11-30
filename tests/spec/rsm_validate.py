@@ -57,7 +57,7 @@ def walk_statements(stmts, f):
         if st["node"] == "if":
             for br in st["branches"]:
                 walk_statements(br["body"], f)
-            walk_statements(st["else"], f)
+            walk_statements((st["else"] or {}).get("body"), f)
         elif st["node"] == "for":
             walk_statements(st["body"], f)
 
@@ -129,7 +129,7 @@ def component_origins(stmts, zones, bound=None):
         elif k == "if":
             for br in st["branches"]:
                 out.extend(component_origins(br["body"], zones, bound))
-            out.extend(component_origins(st["else"], zones, bound))
+            out.extend(component_origins((st["else"] or {}).get("body") or [], zones, bound))
         elif k == "for":
             inner = dict(bound)
             inner.pop(st["var"], None)

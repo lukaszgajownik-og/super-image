@@ -20,7 +20,7 @@ use common::{boundaries, cargo, log, read, repo_root, run, scratch_workspace};
 /// Required crate-level lint attributes of a core crate:
 /// (level, only outside tests, lint). A stronger level (`forbid` for
 /// `deny`) or an unconditional attribute for a `not(test)` one also counts.
-const REQUIRED: [(&str, bool, &str); 10] = [
+const REQUIRED: [(&str, bool, &str); 11] = [
     ("forbid", false, "unsafe_code"),
     // N-8: no panics in production code.
     ("deny", true, "clippy::unwrap_used"),
@@ -29,6 +29,8 @@ const REQUIRED: [(&str, bool, &str); 10] = [
     ("deny", true, "clippy::indexing_slicing"),
     ("deny", true, "clippy::string_slice"),
     ("deny", true, "clippy::unreachable"),
+    // D-4 (US-102): rule values use checked arithmetic, never wrapping.
+    ("deny", true, "clippy::arithmetic_side_effects"),
     // N-3: the bans from clippy.toml, not switchable off locally.
     ("forbid", true, "clippy::disallowed_methods"),
     ("forbid", true, "clippy::disallowed_types"),
@@ -203,7 +205,8 @@ const COMPLETE: &str = r#"
         clippy::panic,
         clippy::indexing_slicing,
         clippy::string_slice,
-        clippy::unreachable
+        clippy::unreachable,
+        clippy::arithmetic_side_effects
     )
 )]
 #![cfg_attr(
@@ -223,6 +226,7 @@ fn lint_attribute_check_reports_missing_and_weakened_lints() {
     let unconditional = "#![forbid(unsafe_code)]
         #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
         #![deny(clippy::indexing_slicing, clippy::string_slice, clippy::unreachable)]
+        #![deny(clippy::arithmetic_side_effects)]
         #![forbid(clippy::disallowed_methods, clippy::disallowed_types)]
         #![forbid(clippy::disallowed_macros)]";
     assert_eq!(lint_problems(unconditional), Vec::<String>::new());
@@ -257,7 +261,13 @@ fn lint_attribute_check_reports_missing_and_weakened_lints() {
     );
 
     let other_cfg = COMPLETE.replacen("not(test)", "feature = \"strict\"", 1);
-    assert_eq!(lint_problems(&other_cfg).len(), 6);
+    assert_eq!(lint_problems(&other_cfg).len(), 7);
+
+    let no_checked_arithmetic = COMPLETE.replace(",\n        clippy::arithmetic_side_effects", "");
+    assert_eq!(
+        lint_problems(&no_checked_arithmetic),
+        vec!["missing #![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]"]
+    );
 
     let weakened = format!("{COMPLETE}\n#![allow(clippy::string_slice)]\n");
     assert_eq!(
@@ -475,7 +485,10 @@ pub fn us002_probe(s: &str) -> Option<usize> {
         m.insert(w.to_owned(), i);
     }
     let d = core::time::Duration::from_secs(1);
-    s.get(1..).map(|t| t.len() + m.len() + d.as_secs() as usize)
+    // Checked arithmetic: the core denies clippy::arithmetic_side_effects.
+    s.get(1..)
+        .and_then(|t| t.len().checked_add(m.len()))
+        .and_then(|n| n.checked_add(usize::try_from(d.as_secs()).ok()?))
 }
 "#;
     for name in boundaries().core {

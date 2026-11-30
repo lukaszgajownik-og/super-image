@@ -3,7 +3,8 @@
 # canonical AST of section 13 (without spans and without `//` comment trivia;
 # `@assume` above properties and sections lands in `property_trivia` and
 # `section_trivia` as in 13.1)
-# and the parser diagnostics E1xxx of section 15.1. Restrictions that the
+# and the parser diagnostics E1xxx of section 15.1, with the AST shape and
+# the first-error rulings US-102 settled in sections 3.3, 3.5 and 13. Restrictions that the
 # EBNF does not express (E1016, E1017, E1022 - E1028, E1031, E1034) are
 # implemented here. Standard library only; run with `python3 -I`.
 # US-207 D-1 D-11: also the extensions for Ticket to Ride (tables, `faces`,
@@ -57,7 +58,12 @@ class Parser:
         self.i = 0
         self.in_goals = False
         self.lost_trivia = []
+        # US-207 constructs this parse entered (section 13.4, 18.1), in
+        # order, whether the file then parses or not. Lets the corpus of
+        # rs-dsl tell US-207 syntax (US-208) from the syntax of US-101.
+        self.us207 = []
         self.last_pt = None
+        self.cur_keys = ()
 
     # -- token helpers ---------------------------------------------------
     @property
@@ -86,6 +92,13 @@ class Parser:
 
     def unexpected(self, expected):
         t = self.tok
+        # A token that has a code of its own wherever it is out of place.
+        if t.kind in ("PERCENT", "PP"):
+            return err("E1021", "percent or `pp` outside `goals`", t)
+        if t.kind == "DOC":
+            return err("E1031", "doc comment not followed by a declaration", t)
+        if t.kind == "ANNOTATION":
+            return err("E1029", "`@assume` not directly above an item", t)
         found = {"NL": "end of line", "EOF": "end of file"}.get(t.kind, "`%s`" % t.text)
         return err("E1010", "unexpected token (expected %s, found %s)" % (expected, found), t)
 
@@ -140,8 +153,10 @@ class Parser:
             t = self.tok
             if t.kind == "KW" and t.text in SECTIONS:
                 name = t.text
-            else:
+            elif t.kind in ("KW", "IDENT"):
                 raise err("E1024", "unknown section `%s`" % t.text, t)
+            else:
+                raise self.unexpected("a section")
             if name in seen:
                 raise err("E1023", "duplicate section `%s`" % name, t)
             later = [s for s in seen if SECTIONS.index(s) > SECTIONS.index(name)]
@@ -153,9 +168,17 @@ class Parser:
             if assume and name != "game":
                 root["section_trivia"][name] = trivia(assume, end=True)
             self.section(name, root, doc, assume)
-            if not (self.at("NL") or self.at("EOF")):
-                raise err("E1035", "more than one item on a line", self.tok)
+            self.end_of_item_line()
         return root
+
+    def end_of_item_line(self):
+        """Section 3.3: after an item its line ends; `}` there is E1010, any
+        other token a second item (E1035)."""
+        if self.at("NL") or self.at("EOF"):
+            return
+        if self.at_p("}"):
+            raise self.unexpected("end of line")
+        raise err("E1035", "more than one item on a line", self.tok)
 
     def prefix(self):
         """( DOC NL )* ( ANNOTATION NL )*"""
@@ -203,7 +226,12 @@ class Parser:
 
             def item(doc, assume):
                 start = self.tok
-                key, node = inner(doc, assume)
+                saved = self.cur_keys
+                self.cur_keys = allowed
+                try:
+                    key, node = inner(doc, assume)
+                finally:
+                    self.cur_keys = saved
                 if key not in allowed:
                     raise err("E1026", "unknown property `%s` for this block" % key, start)
                 return key, node
@@ -217,7 +245,13 @@ class Parser:
         if not self.at("NL"):
             key, node = item(None, [])
             items.append((key, node, self.tok))
-            self.expect_p("}")
+            # Section 3.3: in a one-line block a token other than `}` is a
+            # second item; the end of the line is E1010.
+            if not self.at_p("}"):
+                if self.at("NL") or self.at("EOF"):
+                    raise self.unexpected("`}`")
+                raise err("E1035", "more than one item on a line", self.tok)
+            self.advance()
         else:
             self.skip_nl()
             while not self.at_p("}"):
@@ -230,11 +264,22 @@ class Parser:
                     raise err("E1029", "`@assume` not directly above an item", first)
                 start = self.tok
                 self.last_pt = None
+                # Section 3.4: a doc comment is checked before the item it is
+                # above: statements and conditions never take one, property
+                # blocks only above `node`, `edge` and `step`.
+                if doc is not None and not decls:
+                    raise err("E1031", "doc comment not followed by a declaration", first)
+                if doc is not None and kind is not None and not self.at_kw("node", "edge", "step"):
+                    raise err("E1031", "doc comment not followed by a declaration", first)
                 key, node = item(doc, assume)
                 if doc is not None and key not in decls:
                     raise err("E1031", "doc comment not followed by a declaration", first)
-                if isinstance(node, dict) and node.get("node") is not None:
-                    node.setdefault("doc", doc)
+                is_node = isinstance(node, dict) and node.get("node") is not None
+                if is_node and (key in decls or kind is None):
+                    # Declarations carry `doc` and `assume`; statements and
+                    # `require` conditions only `assume` (section 13.1).
+                    if key in decls:
+                        node.setdefault("doc", doc)
                     node.setdefault("assume", assume)
                     if node["node"] in PROPERTY_TRIVIA_OWNERS and self.last_pt is not None:
                         node.setdefault("property_trivia", self.last_pt)
@@ -246,10 +291,7 @@ class Parser:
                     # Should not happen: every item has a place for trivia.
                     self.lost_trivia.append((key, start.line, assume))
                 items.append((key, node, start))
-                if not self.at("NL"):
-                    if self.at_p("}"):
-                        raise self.unexpected("end of line")
-                    raise err("E1035", "more than one item on a line", self.tok)
+                self.end_of_item_line()
                 self.skip_nl()
             self.advance()
         if kind is not None:
@@ -282,6 +324,9 @@ class Parser:
         if t.kind == "KW":
             return t.text
         if t.kind == "IDENT":
+            if t.text in self.cur_keys:
+                self.advance()
+                raise self.unexpected("`:` after `%s`" % t.text)
             raise err("E1026", "unknown property `%s` for this block" % t.text, t)
         raise self.unexpected("a property")
 
@@ -316,6 +361,7 @@ class Parser:
         elif name == "actions":
             root["actions"] = self.decl_block(["action"], self.action_decl)
         elif name == "procedures":
+            self.us207.append("procedures")
             root["procedures"] = self.decl_block(["procedure"], self.procedure_decl)
         elif name == "triggers":
             root["triggers"] = self.decl_block(["trigger"], self.trigger_decl)
@@ -442,6 +488,7 @@ class Parser:
 
     def component_item(self, doc, assume):
         if self.at_kw("faces"):
+            self.us207.append("faces")
             self.advance()
 
             def face_row(doc, assume):
@@ -475,6 +522,7 @@ class Parser:
         if kw == "enum":
             return {"node": "enum", "name": name, "values": self.name_list()}
         if kw == "table":
+            self.us207.append("table")
             params = self.fields()
             if params is None:
                 raise self.unexpected("a parameter")
@@ -539,6 +587,7 @@ class Parser:
             name = self.ident()
             fields = []
             if self.at_p("("):
+                self.us207.append("edge fields")
                 fields = self.fields()
                 if fields is None:
                     raise self.unexpected("a field")
@@ -551,6 +600,7 @@ class Parser:
                 b = self.ident()
                 values = []
                 while self.at_p(","):
+                    self.us207.append("edge values")
                     self.advance()
                     values.append(self.expr())
                 return "edge_item", {"node": "edge", "name": ename, "a": a, "b": b, "values": values}
@@ -597,12 +647,15 @@ class Parser:
             def item(doc, assume):
                 key = self.prop_key()
                 if key == "when":
+                    self.us207.append("step when")
                     return key, self.expr()
                 if key == "repeat":
+                    self.us207.append("step repeat")
                     if not self.at_kw("true", "false"):
                         raise self.unexpected("`true` or `false`")
                     return key, self.advance().text == "true"
                 if key == "otherwise":
+                    self.us207.append("step otherwise")
                     return key, self.ident("an action")
                 if key != "choose":
                     return key, None
@@ -678,6 +731,8 @@ class Parser:
                     self.advance()
                     zone = self.zone_ref()
                     self.expect_p(")")
+                else:
+                    self.us207.append("event without a zone")
                 return key, {"event": event, "zone": zone}
             if key == "when":
                 return key, self.expr()
@@ -768,7 +823,8 @@ class Parser:
                     continue
                 break
             self.expect_p(")")
-        node = {"node": "goal", "name": name, "metric": {"name": mname, "args": args}}
+        node = {"node": "goal", "name": name, "metric": {"name": mname, "args": args},
+                "value": None, "min": None, "max": None}
         if self.at_kw("in"):
             self.advance()
             node["op"] = "in"
@@ -820,12 +876,14 @@ class Parser:
                 amount = self.amount()
                 if amount != "all" and self.at_kw("to"):
                     # Section 9.8: `move x to [bottom of] z`.
+                    self.us207.append("move_one")
                     self.advance()
                     bottom = self.bottom_of()
                     return {"node": "move_one", "component": amount, "to": self.zone_ref(), "bottom": bottom}
                 pattern = None
                 if self.at("IDENT"):
                     # Section 8.6: `move N p from A to B`.
+                    self.us207.append("move pattern")
                     pname = self.advance().text
                     pattern = self.call_rest(pname) if self.at_p("(") else {"node": "name", "name": pname}
                     if pattern["node"] == "comprehension":
@@ -833,12 +891,14 @@ class Parser:
                 self.expect_kw("from")
                 src = self.zone_ref()
                 if self.at("IDENT"):
+                    self.us207.append("move pattern")
                     raise err("E1039", "component pattern after the source zone", self.tok)
                 self.expect_kw("to")
                 bottom = self.bottom_of()
                 dst = self.zone_ref()
                 return {"node": "move", "amount": amount, "pattern": pattern, "from": src, "to": dst, "bottom": bottom}
             if w == "do":
+                self.us207.append("do")
                 self.advance()
                 name = self.ident("a procedure")
                 args = []
@@ -885,7 +945,7 @@ class Parser:
                         self.advance()
                         branches.append({"cond": self.expr(), "body": self.stmt_block()})
                         continue
-                    els = self.stmt_block()
+                    els = {"body": self.stmt_block(), "end_comments": []}
                     break
                 if self.tok.kind == "IDENT" and self.tok.text in ("elif", "elsif", "elseif"):
                     raise err("E1015", "write `else if`", self.tok)
@@ -925,8 +985,10 @@ class Parser:
                 self.expect_p(")")
             if not self.at_p("=", "+=", "-="):
                 if name in LOOP_WORDS:
+                    self.us207.append("loop word")
                     raise err("E1041", "`%s` does not exist: loops run over finite sets" % name, t)
                 if self.at("NL") or self.at("EOF") or self.at_p("}"):
+                    self.us207.append("bare statement")
                     raise err("E1040", "a statement that is only a name or a call", t)
                 raise self.unexpected("`=`, `+=` or `-=`")
             if args > 1:
@@ -1061,8 +1123,11 @@ class Parser:
                 var = self.ident()
                 self.expect_kw("in")
                 over = self.set_expr()
+                if args:
+                    self.us207.append("comprehension arguments")
                 filt = None
                 if self.at_kw("if"):
+                    self.us207.append("comprehension filter")
                     self.advance()
                     filt = self.expr()
                 self.expect_p(")")
@@ -1093,6 +1158,16 @@ def parse_with_lost_trivia(data):
 
 def parse_tokens(tokens):
     return Parser(tokens).parse_file()
+
+
+def parse_with_us207(data):
+    """Return (ast or DslError, [US-207 constructs the parse entered])."""
+    tokens, comments = lex(data)
+    p = Parser(tokens)
+    try:
+        return p.parse_file(), p.us207
+    except DslError as e:
+        return e, p.us207
 
 
 def trivia(assume, end=False):

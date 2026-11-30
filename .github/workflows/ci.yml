@@ -70,6 +70,10 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
 
       - name: cargo test
+        # The spec checks in tests/spec/ and the corpus tests of rs-dsl need
+        # Python; on CI a missing interpreter is a failure, not a skip.
+        env:
+          RULESMITH_REQUIRE_PYTHON: "1"
         run: cargo test --workspace
 
       - name: Build core crates for wasm32-unknown-unknown

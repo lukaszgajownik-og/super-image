@@ -343,7 +343,7 @@ class Engine:
                     self.run_block(ctx, br["body"])
                     return
             if st["else"]:
-                self.run_block(ctx, st["else"])
+                self.run_block(ctx, st["else"]["body"])
         elif kind == "for":
             for v in self.set_of(ctx, st["over"]):
                 ctx.step()
