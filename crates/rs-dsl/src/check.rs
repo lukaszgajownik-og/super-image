@@ -163,7 +163,12 @@ fn failed_parse(d: Diagnostic, text: &str) -> Report {
     Report {
         program: None,
         dsl: header_version(text),
-        game: game_name(text),
+        // After `E1001`, `E1002` or `E1003` nothing else is read (section 3.2).
+        game: if d.code.stops_everything() {
+            None
+        } else {
+            game_name(text)
+        },
         parse: Stage::Failed,
         validate: Stage::Skipped,
         diagnostics: vec![d],

@@ -138,11 +138,31 @@ pub const MISSING_COMMAND: Code = Code::error(7);
 /// `E0008`: any other invalid invocation the argument parser rejects.
 /// Exit code 2.
 pub const INVALID_ARGUMENTS: Code = Code::error(8);
+/// `E0009`: a directory holds more than one rules file, so the invocation
+/// does not say which to check (US-104). Exit code 2.
+pub const SEVERAL_RULES_FILES: Code = Code::error(9);
 /// `E5001`: the output could not be written to stdout (full disk, closed
 /// file). Exit code 5. A closed pipe is not an error.
 pub const OUTPUT_NOT_WRITTEN: Code = Code::error(5001);
+/// `E5002`: an input file cannot be read (US-104). Exit code 5.
+pub const CANNOT_READ: Code = Code::error(5002);
+/// `E5003`: a directory holds no rules file (US-104). Exit code 5.
+pub const NO_RULES_FILE: Code = Code::error(5003);
 /// `E9001`: internal error, a bug in Rulesmith. Exit code 70.
 pub const INTERNAL: Code = Code::error(9001);
+
+/// The code of a DSL diagnostic (`E1xxx`, `E2xxx`, `W2xxx`). Their
+/// constants live in `rs_dsl::Code`, the one list shared with the
+/// specification (sections 15.1 and 15.2).
+pub fn from_dsl(code: rs_dsl::Code) -> Code {
+    let text = code.as_str();
+    let number = text.get(1..).and_then(|n| n.parse().ok()).unwrap_or(0);
+    if text.starts_with('W') {
+        Code::warning(number)
+    } else {
+        Code::error(number)
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -185,8 +205,26 @@ mod tests {
             MISSING_VALUE,
             MISSING_COMMAND,
             INVALID_ARGUMENTS,
+            SEVERAL_RULES_FILES,
         ] {
             assert_eq!(code.range(), Some(CodeRange::Cli), "{code}");
+        }
+        assert_eq!(CANNOT_READ.range(), Some(CodeRange::Io));
+        assert_eq!(NO_RULES_FILE.range(), Some(CodeRange::Io));
+    }
+
+    // US-104: DSL codes keep their number, prefix and range.
+    #[test]
+    fn us104_dsl_codes() {
+        assert_eq!(from_dsl(rs_dsl::Code::E1012).to_string(), "E1012");
+        assert_eq!(from_dsl(rs_dsl::Code::W2101).to_string(), "W2101");
+        for code in rs_dsl::Code::ALL {
+            assert_eq!(from_dsl(code).range(), Some(CodeRange::Syntax), "{code}");
+        }
+        for code in rs_dsl::Code::VALIDATION {
+            let cli = from_dsl(code);
+            assert_eq!(cli.to_string(), code.as_str());
+            assert_eq!(cli.range(), Some(CodeRange::Validation), "{code}");
         }
     }
 }

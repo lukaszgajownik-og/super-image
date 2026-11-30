@@ -1,5 +1,5 @@
-//! Diagnostics: one shape for CLI errors now, DSL errors (US-104) and rule
-//! errors (US-111) later, rendered as text in the style of rustc or as JSON.
+//! Diagnostics: one shape for CLI errors, DSL errors (US-104) and rule
+//! errors (US-111), rendered as text in the style of rustc or as JSON.
 //!
 //! ```text
 //! error[E0003]: `rulesmith fuzz` is not implemented yet
@@ -7,13 +7,24 @@
 //!   = help: run `rulesmith --help` to see all commands
 //! ```
 //!
-//! The quoted source line with carets under `-->` is added by US-104; this
-//! module renders only the `-->` line for a diagnostic with a location.
+//! A diagnostic with a location in a file whose text is known is rendered
+//! with the quoted source and carets (US-104 brief, section 6):
+//!
+//! ```text
+//! error[E2003]: unknown zone `taknen`
+//!   --> games/nim/nim.rsm:71:39
+//!    |
+//! 71 |       move amount from heap(which) to taknen
+//!    |                                       ^^^^^^ no zone with this name
+//!    |
+//!    = help: did you mean `taken`? (declared at line 47)
+//! ```
 
 use serde::Serialize;
 
 use crate::codes::{self, Code};
 use crate::color::{Style, paint};
+use crate::source::{Source, Unit};
 
 /// How serious a diagnostic is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
@@ -62,6 +73,19 @@ pub struct Location {
     pub end_column: u32,
 }
 
+impl Location {
+    /// The location of a span of the DSL in `file`.
+    pub fn of_span(file: &str, span: rs_dsl::Span) -> Location {
+        Location {
+            file: file.to_owned(),
+            line: span.line,
+            column: span.column,
+            end_line: span.end_line,
+            end_column: span.end_column,
+        }
+    }
+}
+
 /// A fix that can be applied mechanically.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize)]
 pub struct Suggestion {
@@ -73,7 +97,10 @@ pub struct Suggestion {
 
 /// One error, warning or note.
 ///
-/// The JSON form has every key, with `null` or `[]` when empty.
+/// The JSON form has every key, with `null` or `[]` when empty. `related`
+/// (US-104) lists the other places of a diagnostic that `check` merged
+/// from repeated ones; it is a backward compatible extension of the US-004
+/// shape.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize)]
 pub struct Diagnostic {
     /// `error`, `warning` or `note`.
@@ -92,6 +119,8 @@ pub struct Diagnostic {
     pub help: Option<String>,
     /// Machine-applicable fix.
     pub suggestion: Option<Suggestion>,
+    /// Other places of the same diagnostic.
+    pub related: Vec<Location>,
 }
 
 impl Diagnostic {
@@ -106,12 +135,39 @@ impl Diagnostic {
             notes: Vec::new(),
             help: None,
             suggestion: None,
+            related: Vec::new(),
         }
     }
 
     /// An error diagnostic.
     pub fn error(code: Code, message: impl Into<String>) -> Diagnostic {
         Diagnostic::new(Severity::Error, code, message)
+    }
+
+    /// A diagnostic of the DSL (parser or validator) in `file`.
+    pub fn from_dsl(d: &rs_dsl::Diagnostic, file: &str) -> Diagnostic {
+        let severity = match d.severity() {
+            rs_dsl::Severity::Error => Severity::Error,
+            rs_dsl::Severity::Warning => Severity::Warning,
+        };
+        Diagnostic {
+            severity,
+            code: codes::from_dsl(d.code),
+            message: d.message.clone(),
+            location: Some(Location::of_span(file, d.span)),
+            label: d.label.clone(),
+            notes: d.notes().to_vec(),
+            help: d.help.clone(),
+            suggestion: d.suggestion().map(|s| Suggestion {
+                location: Location::of_span(file, s.span),
+                replacement: s.replacement.clone(),
+            }),
+            related: d
+                .related()
+                .iter()
+                .map(|s| Location::of_span(file, *s))
+                .collect(),
+        }
     }
 
     /// Adds a `= note:` line.
@@ -155,28 +211,235 @@ impl Diagnostic {
     /// terminal escape sequences. Only the line breaks of a multi-line note
     /// are kept.
     pub fn render(&self, color: bool) -> String {
+        self.render_with(None, color)
+    }
+
+    /// The text form with the quoted source, when the diagnostic has a
+    /// location and `source` is the text of its file.
+    pub fn render_with(&self, source: Option<&Source>, color: bool) -> String {
         let mut out = String::new();
         let head = format!("{}[{}]", self.severity.name(), self.code);
         out.push_str(&paint(&head, self.severity.style(), color));
         out.push_str(": ");
         out.push_str(&escape_controls(&self.message));
         out.push('\n');
-        if let Some(loc) = &self.location {
-            out.push_str(&format!(
-                "  --> {}:{}:{}\n",
-                escape_controls(&loc.file),
-                loc.line,
-                loc.column
-            ));
+        let (Some(loc), Some(source)) = (&self.location, source) else {
+            if let Some(loc) = &self.location {
+                out.push_str(&format!(
+                    "  --> {}:{}:{}\n",
+                    escape_controls(&loc.file),
+                    loc.line,
+                    loc.column
+                ));
+            }
+            for note in &self.notes {
+                push_tail_line(&mut out, "note", note, color);
+            }
+            if let Some(help) = &self.help {
+                push_tail_line(&mut out, "help", help, color);
+            }
+            return out;
+        };
+        let quote = quote(
+            loc,
+            source,
+            self.label.as_deref(),
+            self.severity.style(),
+            color,
+        );
+        let width = gutter_width(quote.max_line);
+        let pad = " ".repeat(width);
+        let bar = paint("|", Style::Gutter, color);
+        out.push_str(&format!(
+            "{pad}{} {}:{}:{}\n",
+            paint("-->", Style::Gutter, color),
+            escape_controls(&loc.file),
+            loc.line,
+            loc.column
+        ));
+        out.push_str(&format!("{pad} {bar}\n"));
+        let has_tail = !self.notes.is_empty() || self.help.is_some();
+        for row in &quote.rows {
+            match row {
+                Row::Text(number, text) => {
+                    let n = paint(&format!("{number:>width$}"), Style::Gutter, color);
+                    out.push_str(trim_end(&format!("{n} {bar} {text}")));
+                }
+                Row::Marks(text) => out.push_str(trim_end(&format!("{pad} {bar} {text}"))),
+                Row::Elided => out.push_str(&paint("...", Style::Gutter, color)),
+            }
+            out.push('\n');
         }
+        if !quote.rows.is_empty() && has_tail {
+            out.push_str(&format!("{pad} {bar}\n"));
+        }
+        let indent = width.saturating_add(1);
         for note in &self.notes {
-            push_tail_line(&mut out, "note", note, color);
+            push_wrapped(&mut out, indent, "note", note, color);
         }
         if let Some(help) = &self.help {
-            push_tail_line(&mut out, "help", help, color);
+            push_wrapped(&mut out, indent, "help", help, color);
         }
         out
     }
+}
+
+fn trim_end(line: &str) -> &str {
+    line.trim_end_matches(' ')
+}
+
+/// Digits of the largest line number shown, at least 2.
+fn gutter_width(max_line: u32) -> usize {
+    max_line.to_string().len().max(2)
+}
+
+/// Lines of a quote under `-->`.
+enum Row {
+    /// A source line: its number and its displayed text.
+    Text(u32, String),
+    /// Carets (and the label) under the line above.
+    Marks(String),
+    /// `...` in place of the lines between the first and the last.
+    Elided,
+}
+
+struct Quote {
+    rows: Vec<Row>,
+    max_line: u32,
+}
+
+/// Widest quote, in columns (the formatter's line limit, spec 3.10).
+const QUOTE_WIDTH: usize = 100;
+/// Columns kept before the span when a long line is cut.
+const QUOTE_CONTEXT: usize = 40;
+
+/// The quote of a location: the lines of its span with carets.
+fn quote(loc: &Location, source: &Source, label: Option<&str>, style: Style, color: bool) -> Quote {
+    let empty = Quote {
+        rows: Vec::new(),
+        max_line: loc.line,
+    };
+    if source.is_blank() || source.line(loc.line).is_none() {
+        return empty;
+    }
+    let first = loc.line;
+    let last = loc.end_line.max(first);
+    let mut lines: Vec<u32> = (first..=last).collect();
+    let elide = lines.len() > 3;
+    if elide {
+        lines = vec![first, last];
+    }
+    let mut rows = Vec::new();
+    for (i, &number) in lines.iter().enumerate() {
+        let units = source.line(number).unwrap_or_default();
+        let content_end = units
+            .iter()
+            .rposition(|u| !matches!(u, Unit::Char(c) if c.is_whitespace()))
+            .map_or(0, |p| p + 1);
+        let first_code = units
+            .iter()
+            .position(|u| !matches!(u, Unit::Char(c) if c.is_whitespace()))
+            .unwrap_or(0);
+        let from = if number == first {
+            column_index(loc.column)
+        } else {
+            first_code
+        };
+        let to = if number == last {
+            column_index(loc.end_column)
+        } else {
+            content_end
+        };
+        let is_last = number == last;
+        let (text, marks) = mark_line(units, from, to);
+        rows.push(Row::Text(number, text));
+        let carets = paint(&marks.carets, style, color);
+        let mark_line = match (is_last, label) {
+            (true, Some(l)) if !l.is_empty() => {
+                format!(
+                    "{}{carets} {}",
+                    " ".repeat(marks.offset),
+                    escape_controls(l)
+                )
+            }
+            _ => format!("{}{carets}", " ".repeat(marks.offset)),
+        };
+        rows.push(Row::Marks(mark_line));
+        if elide && i == 0 {
+            rows.push(Row::Elided);
+        }
+    }
+    Quote {
+        rows,
+        max_line: last,
+    }
+}
+
+fn column_index(column: u32) -> usize {
+    usize::try_from(column).unwrap_or(1).saturating_sub(1)
+}
+
+struct Marks {
+    offset: usize,
+    carets: String,
+}
+
+/// The displayed text of a line and where the carets for the units
+/// `from..to` stand under it, with long lines cut to [`QUOTE_WIDTH`].
+fn mark_line(units: &[Unit], from: usize, to: usize) -> (String, Marks) {
+    let cells: Vec<(String, usize)> = units.iter().map(|u| u.display()).collect();
+    let start_of = |i: usize| -> usize { cells.iter().take(i).map(|c| c.1).sum() };
+    let total: usize = cells.iter().map(|c| c.1).sum();
+    let caret_start = start_of(from);
+    let caret_end = start_of(to.max(from));
+    let carets = "^".repeat(caret_end.saturating_sub(caret_start).max(1));
+    if total <= QUOTE_WIDTH {
+        let text: String = cells.iter().map(|c| c.0.as_str()).collect();
+        return (
+            text,
+            Marks {
+                offset: caret_start,
+                carets,
+            },
+        );
+    }
+    // Cut the start 40 columns before the span, then the end.
+    let wanted = caret_start.saturating_sub(QUOTE_CONTEXT);
+    let mut skip = 0;
+    let mut cut = 0;
+    while skip < cells.len() && cut < wanted {
+        cut += cells[skip].1;
+        skip += 1;
+    }
+    let prefix = if skip > 0 { "..." } else { "" };
+    let rest: usize = cells.iter().skip(skip).map(|c| c.1).sum();
+    let room = QUOTE_WIDTH - prefix.len();
+    let (limit, suffix) = if rest > room {
+        (room - 3, "...")
+    } else {
+        (room, "")
+    };
+    let mut text = prefix.to_owned();
+    let mut used = 0;
+    for (shown, width) in cells.iter().skip(skip) {
+        if used + width > limit {
+            break;
+        }
+        text.push_str(shown);
+        used += width;
+    }
+    text.push_str(suffix);
+    // Carets end with the visible text.
+    let offset = caret_start.saturating_sub(cut) + prefix.len();
+    let visible = prefix.len() + used + suffix.len();
+    let count = carets.len().min(visible.saturating_sub(offset)).max(1);
+    (
+        text,
+        Marks {
+            offset,
+            carets: "^".repeat(count),
+        },
+    )
 }
 
 /// `  = note: text`; continuation lines of a multi-line text are indented
@@ -196,6 +459,58 @@ fn push_tail_line(out: &mut String, kind: &str, text: &str, color: bool) {
         out.push_str(&escape_controls(line));
     }
     out.push('\n');
+}
+
+/// Widest line of a note, a help line or the footer.
+const TEXT_WIDTH: usize = 80;
+
+/// `{indent}= note: text` wrapped at 80 columns, continuation lines under
+/// the start of the text; text in backticks is never broken.
+fn push_wrapped(out: &mut String, indent: usize, kind: &str, text: &str, color: bool) {
+    let head = format!("{}= ", " ".repeat(indent));
+    let prefix_width = head.len() + kind.len() + 2;
+    out.push_str(&head);
+    out.push_str(&paint(kind, Style::Note, color));
+    out.push_str(": ");
+    out.push_str(&wrap(&escape_controls(text), prefix_width));
+    out.push('\n');
+}
+
+/// Breaks `text` on spaces so that each line, after `indent` columns, fits
+/// in 80 columns; continuation lines start with `indent` spaces.
+pub fn wrap(text: &str, indent: usize) -> String {
+    let width = TEXT_WIDTH.saturating_sub(indent).max(20);
+    let mut words: Vec<String> = Vec::new();
+    let mut open = false;
+    for word in text.split(' ') {
+        let ticks = word.matches('`').count();
+        match words.last_mut() {
+            Some(last) if open => {
+                last.push(' ');
+                last.push_str(word);
+            }
+            _ => words.push(word.to_owned()),
+        }
+        if ticks % 2 == 1 {
+            open = !open;
+        }
+    }
+    let mut lines: Vec<String> = Vec::new();
+    let mut line = String::new();
+    for word in words {
+        let fits = line.is_empty() || line.chars().count() + 1 + word.chars().count() <= width;
+        if fits {
+            if !line.is_empty() {
+                line.push(' ');
+            }
+            line.push_str(&word);
+        } else {
+            lines.push(std::mem::take(&mut line));
+            line = word;
+        }
+    }
+    lines.push(line);
+    lines.join(&format!("\n{}", " ".repeat(indent)))
 }
 
 /// `help` of `E9001`.
@@ -222,11 +537,81 @@ pub fn escape_controls(text: &str) -> String {
 /// more than one, followed by a summary such as
 /// `error: 2 errors, 1 warning in games/nim/nim.rsm`.
 pub fn render_all(diagnostics: &[Diagnostic], file: Option<&str>, color: bool) -> String {
-    let parts: Vec<String> = diagnostics.iter().map(|d| d.render(color)).collect();
+    render_listing(
+        &Listing {
+            diagnostics,
+            source: None,
+            file,
+            limit: None,
+            stopped_after: None,
+        },
+        color,
+    )
+}
+
+/// What [`render_listing`] prints.
+#[derive(Debug, Clone, Copy)]
+pub struct Listing<'a> {
+    /// Every diagnostic, in output order.
+    pub diagnostics: &'a [Diagnostic],
+    /// The text of the file the locations point into.
+    pub source: Option<&'a Source>,
+    /// The file named in the summary.
+    pub file: Option<&'a str>,
+    /// Show at most this many diagnostics (20 in `check` without
+    /// `--verbose`); the footer says how many are hidden.
+    pub limit: Option<usize>,
+    /// Collecting stopped after this many errors.
+    pub stopped_after: Option<usize>,
+}
+
+/// Diagnostics with quotes, the footer notes and the summary (US-104
+/// brief, section 5).
+pub fn render_listing(listing: &Listing<'_>, color: bool) -> String {
+    let all = listing.diagnostics;
+    let shown = listing.limit.map_or(all.len(), |l| l.min(all.len()));
+    let parts: Vec<String> = all
+        .iter()
+        .take(shown)
+        .map(|d| d.render_with(listing.source, color))
+        .collect();
     let mut out = parts.join("\n");
-    if diagnostics.len() > 1 {
+    let mut footer: Vec<String> = Vec::new();
+    if shown < all.len() {
+        let hidden = &all[shown..];
+        let count = |s: Severity| hidden.iter().filter(|d| d.severity == s).count();
+        let mut parts = Vec::new();
+        for (n, word) in [
+            (count(Severity::Error), "error"),
+            (count(Severity::Warning), "warning"),
+        ] {
+            if n > 0 {
+                parts.push(format!("{n} more {}", plural_word(n, word)));
+            }
+        }
+        if parts.is_empty() {
+            parts.push(format!("{} more", hidden.len()));
+        }
+        footer.push(format!(
+            "{} not shown; rerun with `--verbose` to see them",
+            parts.join(" and ")
+        ));
+    }
+    if let Some(n) = listing.stopped_after {
+        footer.push(format!("stopped after {n} errors"));
+    }
+    if !footer.is_empty() || all.len() > 1 {
         out.push('\n');
-        out.push_str(&summary(diagnostics, file, color));
+    }
+    for note in footer {
+        // The footer is not colored (US-104 brief, section 6, "Kolor").
+        out.push_str("note");
+        out.push_str(": ");
+        out.push_str(&wrap(&note, "note: ".len()));
+        out.push('\n');
+    }
+    if all.len() > 1 {
+        out.push_str(&summary(all, listing.file, color));
     }
     out
 }
@@ -260,17 +645,22 @@ pub fn summary(diagnostics: &[Diagnostic], file: Option<&str>, color: bool) -> S
     out.push_str(&counts.join(", "));
     if let Some(file) = file {
         out.push_str(" in ");
-        out.push_str(file);
+        out.push_str(&escape_controls(file));
     }
     out.push('\n');
     out
 }
 
-fn plural(n: usize, word: &str) -> String {
+/// `1 error`, `2 errors`.
+pub fn plural(n: usize, word: &str) -> String {
+    format!("{n} {}", plural_word(n, word))
+}
+
+fn plural_word(n: usize, word: &str) -> String {
     if n == 1 {
-        format!("1 {word}")
+        word.to_owned()
     } else {
-        format!("{n} {word}s")
+        format!("{word}s")
     }
 }
 
@@ -324,7 +714,7 @@ mod tests {
              \"location\":null,\"label\":null,\
              \"notes\":[\"planned for milestone M3a\"],\
              \"help\":\"run `rulesmith --help` to see all commands\",\
-             \"suggestion\":null}"
+             \"suggestion\":null,\"related\":[]}"
         );
     }
 
@@ -413,5 +803,71 @@ mod tests {
             render_all(&all[..1], None, false),
             not_implemented().render(false)
         );
+    }
+
+    fn located(line: u32, column: u32, end_line: u32, end_column: u32) -> Diagnostic {
+        Diagnostic::error(Code::error(2008), "m")
+            .with_location(Location {
+                file: "f.rsm".into(),
+                line,
+                column,
+                end_line,
+                end_column,
+            })
+            .with_help("h")
+    }
+
+    // US-104: tabs are 4 columns, wide characters 2, carets follow the
+    // screen, not the character count.
+    #[test]
+    fn us104_quote_follows_display_width() {
+        let source = Source::from_bytes("\t中 x = 1\n".as_bytes());
+        let text = located(1, 4, 1, 5).render_with(Some(&source), false);
+        assert_eq!(
+            text,
+            "error[E2008]: m\n  --> f.rsm:1:4\n   |\n 1 |     中 x = 1\n   |        ^\n   |\n   = help: h\n"
+        );
+    }
+
+    // US-104: an empty span is one caret, a span of more than three lines
+    // shows the first and the last line around `...`.
+    #[test]
+    fn us104_quote_of_long_spans() {
+        let source = Source::from_bytes(b"a(\n  b\n  c\n  d\n)\n");
+        let text = located(1, 2, 5, 2).render_with(Some(&source), false);
+        assert_eq!(
+            text,
+            "error[E2008]: m\n  --> f.rsm:1:2\n   |\n 1 | a(\n   |  ^\n...\n 5 | )\n   | ^\n   |\n   = help: h\n"
+        );
+        let text = located(1, 3, 1, 3).render_with(Some(&source), false);
+        assert!(text.contains("\n 1 | a(\n   |   ^\n"), "{text}");
+    }
+
+    // US-104: lines of 100 and more get a 3-column gutter, every diagnostic
+    // its own.
+    #[test]
+    fn us104_gutter_width() {
+        let text: String = (1..=120).map(|i| format!("l{i}\n")).collect();
+        let source = Source::from_bytes(text.as_bytes());
+        let out = located(110, 1, 110, 5).render_with(Some(&source), false);
+        assert!(
+            out.starts_with("error[E2008]: m\n   --> f.rsm:110:1\n    |\n110 | l110\n    | ^^^^\n"),
+            "{out}"
+        );
+        assert!(out.ends_with("    = help: h\n"));
+    }
+
+    // US-104: wrapping keeps text in backticks whole.
+    #[test]
+    fn us104_wrap_keeps_code_whole() {
+        let indent = " ".repeat(70);
+        // At least 20 columns of text remain after any indent.
+        assert_eq!(
+            wrap("aaaaaaaa `bbb ccc dd` eeee", 70),
+            format!("aaaaaaaa\n{indent}`bbb ccc dd` eeee")
+        );
+        for line in wrap(&"word ".repeat(40), 10).lines() {
+            assert!(line.chars().count() <= 80);
+        }
     }
 }

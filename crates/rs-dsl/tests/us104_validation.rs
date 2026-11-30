@@ -656,7 +656,7 @@ fn us104_brief_examples() {
     );
     // Example 8.
     let r = rs_dsl::check(&mutate(WAR, 1, "dsl 1"));
-    assert_eq!((r.dsl, r.game.as_deref()), (Some(1), Some("war")));
+    assert_eq!((r.dsl, r.game.as_deref()), (Some(1), None));
     assert_eq!(codes(&r), vec![Code::E1001]);
     // Example 9.
     let r = rs_dsl::check(NIM.trim_end().strip_suffix('}').expect("brace"));

@@ -18,7 +18,7 @@ Usage: rulesmith [OPTIONS] <COMMAND>
 Commands:
   init       Create a game project: rules, config, runs (planned)
   translate  Turn a plain-language description into DSL (planned)
-  check      Parse and validate rules, run control scenarios (planned)
+  check      Parse and validate rules, run control scenarios
   explain    Describe the DSL rules in plain English (planned)
   fuzz       Hunt for deadlocks, endless games, dead elements (planned)
   sim        Play games with bots and compute metrics (planned)
@@ -90,6 +90,9 @@ const COMMANDS: [(&str, &str, &str); 10] = [
     ("run", "M4", "Run check, fuzz, sim, goals and report"),
 ];
 
+/// The command implemented so far (US-104); the others are planned.
+const IMPLEMENTED: &str = "check";
+
 const ENVELOPE_KEYS: [&str; 8] = [
     "schema",
     "tool",
@@ -101,7 +104,7 @@ const ENVELOPE_KEYS: [&str; 8] = [
     "diagnostics",
 ];
 
-const DIAGNOSTIC_KEYS: [&str; 8] = [
+const DIAGNOSTIC_KEYS: [&str; 9] = [
     "severity",
     "code",
     "message",
@@ -110,6 +113,7 @@ const DIAGNOSTIC_KEYS: [&str; 8] = [
     "notes",
     "help",
     "suggestion",
+    "related",
 ];
 
 struct Run {
@@ -252,7 +256,12 @@ fn us004_help_commands_in_order_with_planned() {
         .collect();
     for ((name, _, summary), line) in COMMANDS.iter().zip(&lines) {
         assert_eq!(line.split_whitespace().next(), Some(*name));
-        assert!(line.ends_with(&format!("{summary} (planned)")), "{line}");
+        // US-104: `check` is implemented and loses its mark.
+        if *name == IMPLEMENTED {
+            assert!(line.ends_with(summary), "{line}");
+        } else {
+            assert!(line.ends_with(&format!("{summary} (planned)")), "{line}");
+        }
     }
 }
 
@@ -291,7 +300,7 @@ fn us004_command_help() {
 // US-004: every command has a help that names its milestone.
 #[test]
 fn us004_every_command_help_names_milestone() {
-    for (name, milestone, summary) in COMMANDS {
+    for (name, milestone, summary) in COMMANDS.into_iter().filter(|c| c.0 != IMPLEMENTED) {
         let r = rulesmith(&["help", name]);
         assert_eq!(r.code, 0, "{name}");
         assert!(
@@ -334,7 +343,7 @@ fn us004_help_json() {
     for (c, (name, milestone, summary)) in commands.iter().zip(COMMANDS) {
         assert_eq!(c["name"], name);
         assert_eq!(c["summary"], summary);
-        assert_eq!(c["implemented"], false);
+        assert_eq!(c["implemented"], name == IMPLEMENTED);
         assert_eq!(c["milestone"], milestone);
     }
     assert_eq!(
@@ -362,7 +371,7 @@ fn us004_help_json() {
 // non-zero exit code, 69 (UX 3).
 #[test]
 fn us004_every_command_is_not_implemented() {
-    for (name, milestone, _) in COMMANDS {
+    for (name, milestone, _) in COMMANDS.into_iter().filter(|c| c.0 != IMPLEMENTED) {
         let expected = format!(
             "error[E0003]: `rulesmith {name}` is not implemented yet\n  \
              = note: planned for milestone {milestone}\n  \
@@ -570,7 +579,7 @@ fn us004_json_usage_error() {
              \"message\":\"unknown command `simulate`\",\"location\":null,\
              \"label\":null,\"notes\":[],\
              \"help\":\"did you mean `sim`? Run `rulesmith --help` to see all commands\",\
-             \"suggestion\":null}}]}}\n"
+             \"suggestion\":null,\"related\":[]}}]}}\n"
         )
     );
 }
@@ -585,7 +594,7 @@ fn us004_json_before_and_after_command() {
          \"result\":null,\"diagnostics\":[{{\"severity\":\"error\",\"code\":\"E0003\",\
          \"message\":\"`rulesmith fuzz` is not implemented yet\",\"location\":null,\
          \"label\":null,\"notes\":[\"planned for milestone M3a\"],\
-         \"help\":\"run `rulesmith --help` to see all commands\",\"suggestion\":null}}]}}\n"
+         \"help\":\"run `rulesmith --help` to see all commands\",\"suggestion\":null,\"related\":[]}}]}}\n"
     );
     for args in [
         &["--json", "fuzz"][..],
@@ -611,7 +620,7 @@ fn us004_json_envelope_always_complete() {
         (&["--json", "--color"], 2),
         (&["--json", "help", "fuzz"], 0),
         (&["--json", "--version"], 0),
-        (&["--json", "check"], 69),
+        (&["--json", "replay"], 69),
     ] {
         let r = rulesmith(args);
         assert_eq!(r.code, code, "{args:?}");
@@ -804,7 +813,7 @@ fn us004_color_without_value_keeps_json() {
              \"diagnostics\":[{{\"severity\":\"error\",\"code\":\"E0006\",\
              \"message\":\"missing value for `--color`\",\"location\":null,\
              \"label\":null,\"notes\":[],\"help\":\"use one of: auto, always, never\",\
-             \"suggestion\":null}}]}}\n"
+             \"suggestion\":null,\"related\":[]}}]}}\n"
         )
     );
 }
