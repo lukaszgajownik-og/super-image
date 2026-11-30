@@ -180,9 +180,10 @@ fn names() -> BoxedStrategy<Vec<String>> {
     vec(name, 1..7).boxed()
 }
 
-/// `//` comment text. Never one `/` followed by another character: such a
-/// text exists only after code (`x  /// y`), and on a line of its own it
-/// would be a doc comment.
+/// `//` comment text, as the parser can return it: never one `/` followed
+/// by another character (that would be `///` after code, `E1031`, section
+/// 3.4) and never a final `\r` (not part of the text, section 3.1). Both are
+/// tested directly in us103_format.rs.
 fn comment() -> BoxedStrategy<String> {
     prop_oneof![
         8 => "[ a-z0-9ąé@\"\\\\{}]{0,12}",

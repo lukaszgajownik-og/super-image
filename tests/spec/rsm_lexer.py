@@ -203,6 +203,8 @@ def lex(data):
             body = stripped[3:]
             if body.startswith(" "):
                 body = body[1:]
+            # Sections 3.1 and 13.1: a final `\r` is not part of the text.
+            body = body.rstrip("\r")
             tokens.append(Token("DOC", stripped, body, number, indent + 1))
             had_code = True
             i = len(line)
@@ -219,8 +221,11 @@ def lex(data):
             if c in " \t":
                 i += 1
                 continue
+            if _is_doc_line(line[i:]):
+                # Section 3.4: `///` after code is not a doc comment.
+                raise DslError("E1031", "doc comment after code", number, col)
             if line.startswith("//", i):
-                comments.append((number, line[i + 2 :], had_code))
+                comments.append((number, line[i + 2 :].rstrip("\r"), had_code))
                 break
             if line.startswith("/*", i):
                 raise DslError("E1032", "block comments are not supported", number, col)

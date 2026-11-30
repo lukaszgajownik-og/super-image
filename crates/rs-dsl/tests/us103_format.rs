@@ -711,3 +711,89 @@ fn us103_odd_asts_do_not_panic() {
     assert!(text.contains("count: 18_446_744_073_709_551_615 to 0"));
     assert!(text.contains("= -9_223_372_036_854_775_808\n"));
 }
+
+// ---------------------------------------------------------------------------
+// Fix round: rulings of the lexer and parser that the formatter needs.
+// ---------------------------------------------------------------------------
+
+// US-103 D-5 section 3.4: `///` after code is E1031 in every place: such a
+// comment could not keep its place (the formatter would write it on a line
+// of its own, where it is a doc comment).
+#[test]
+fn us103_doc_comment_after_code_is_e1031() {
+    let places = [
+        "dsl 0  /// header\n",
+        "dsl 0\n\ncomponents {\n  enum e { a, /// x\n  b }\n}\n",
+        "dsl 0\n\nzones {\n  zone z {\n    visibility: public\n  }  /// done\n}\n",
+        "dsl 0\n\nzones {\n  zone z { visibility: public }  /// x\n}\n",
+        "dsl 0\n\ninvariants {\n  invariant i: (1 ///\n  ) == 1\n}\n",
+        "dsl 0\n\nsetup {\n  if true {\n    let x = 1\n  } else {  /// e\n    let y = 1\n  }\n}\n",
+        "dsl 0\n\nplayers {\n  count: 2\n}  /// s\n",
+        "dsl 0\n\nplayers {\n  count: 2\n}  ///}\n",
+        "dsl 0\n\nplayers {\n  count: 2  ///\n}\n",
+    ];
+    for source in places {
+        let d = parse(source).expect_err(source);
+        assert_eq!(d.code, rs_dsl::Code::E1031, "{source}: {d}");
+        assert_eq!(
+            d.help.as_deref(),
+            Some("use `//` for a comment after code"),
+            "{source}"
+        );
+    }
+    // Four slashes after code are an ordinary comment; a string is not a
+    // comment.
+    fmt("dsl 0\n\nplayers {\n  count: 2  //// four\n}\n");
+    fmt("dsl 0\n\ngame g {\n  title: \"a /// b\"\n}\n");
+}
+
+// US-103 D-5 sections 3.1 and 13.1: a final `\r` is not part of the text of
+// a comment or doc comment, wherever it stands, so the formatter writes LF
+// only and the text round-trips.
+#[test]
+fn us103_final_carriage_return_is_not_comment_text() {
+    let sources = [
+        "dsl 0\n\nplayers {  // x\r\r\n  count: 2\n}\n",
+        "dsl 0\n\n/// doc\r\r\ngame g {\n  title: \"x\"\n}\n",
+        "// h\r\r\ndsl 0  // t\r\r\n\nplayers {\n  count: 2\n  // ec\r\r\n}\n",
+        "dsl 0\n\nplayers {\n  count: 2\n}\n// end\r",
+        "dsl 0\n\nplayers {\n  count: 2  //\r\r\r\n}\n",
+    ];
+    for source in sources {
+        let text = fmt(source);
+        assert!(!text.contains('\r'), "{text:?}");
+    }
+    let p =
+        parse("// h\r\r\ndsl 0  // t\r\r\n\nplayers {\n  count: 2  //\r\r\r\n}\n// end\r").unwrap();
+    assert_eq!(p.header_comments, [" h"]);
+    assert_eq!(p.header_trailing_comment.as_deref(), Some(" t"));
+    assert_eq!(p.end_comments, [" end"]);
+    let count = &p.players.unwrap().property_trivia["count"];
+    assert_eq!(count.trivia.trailing_comment.as_deref(), Some(""));
+    // A `\r` inside the text stays.
+    assert_eq!(
+        parse("// a\rb\ndsl 0\n").unwrap().header_comments,
+        [" a\rb"]
+    );
+}
+
+// US-103 D-5 section 13.1: an empty `require` without trivia is not in the
+// AST, so the block after it is the first item of the action and has no
+// blank line before it; with trivia the `require` stays, and so does the
+// blank line.
+#[test]
+fn us103_blank_line_after_an_empty_require() {
+    let text = fmt(
+        "dsl 0\n\nactions {\n  action a {\n    require {\n    }\n\n    effect {\n    }\n  }\n}\n",
+    );
+    assert_eq!(
+        text,
+        "dsl 0\n\nactions {\n  action a {\n    effect {\n    }\n  }\n}\n"
+    );
+    assert!(parse(&text).unwrap().actions[0].property_trivia.is_empty());
+    fmt(
+        "dsl 0\n\nactions {\n  action a {\n    require {\n    }\n\n    // c\n    cost {\n    }\n  }\n}\n",
+    );
+    let kept = "dsl 0\n\nactions {\n  action a {\n    require {  // t\n    }\n\n    effect {\n    }\n  }\n}\n";
+    assert_eq!(fmt(kept), kept);
+}

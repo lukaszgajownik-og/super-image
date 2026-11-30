@@ -5069,6 +5069,159 @@
    "us207": []
   },
   {
+   "name": "comment ending with a carriage return",
+   "section": "3.1",
+   "code": null,
+   "source": "dsl 0\n\ngame g {\n  title: \"G\"\n}\n\nplayers {\n  count: 2  // two\r\n}\n\ncomponents {\n  enum colour { red, blue }\n  token stone {\n    copies: 3\n    start: supply\n  }\n  counter score per player: int 0 to 100 = 0\n}\n\nzones {\n  zone supply { visibility: public }\n  zone deck {\n    visibility: hidden\n    ordered: true\n  }\n}\n\nturn {\n  order: seats\n  step main { choose: act }\n}\n\nactions {\n  action act {\n    require { true }\n    effect {\n      score(actor) += 1\n    }\n  }\n}\n\nend {\n  condition c {\n    when: turns >= 3\n    outcome: draw\n  }\n}\n",
+   "source_hex": null,
+   "python_ast": {
+    "dsl": 0,
+    "header_comments": [],
+    "header_trailing_comment": null,
+    "game": {
+     "name": "g",
+     "title": "G"
+    },
+    "params": [],
+    "players": {
+     "min": 2,
+     "max": 2
+    },
+    "components": [
+     {
+      "node": "enum",
+      "name": "colour",
+      "values": [
+       "red",
+       "blue"
+      ]
+     },
+     {
+      "node": "token",
+      "name": "stone",
+      "copies": {
+       "node": "int",
+       "value": 3
+      },
+      "start": {
+       "zone": "supply",
+       "key": null
+      }
+     },
+     {
+      "node": "counter",
+      "name": "score",
+      "per": "player",
+      "min": {
+       "node": "int",
+       "value": 0
+      },
+      "max": {
+       "node": "int",
+       "value": 100
+      },
+      "default": {
+       "node": "int",
+       "value": 0
+      }
+     }
+    ],
+    "board": [],
+    "zones": [
+     {
+      "node": "zone",
+      "name": "supply",
+      "per": null,
+      "visibility": "public",
+      "ordered": false
+     },
+     {
+      "node": "zone",
+      "name": "deck",
+      "per": null,
+      "visibility": "hidden",
+      "ordered": true
+     }
+    ],
+    "setup": [],
+    "turn": {
+     "order": "seats",
+     "steps": [
+      {
+       "node": "step",
+       "name": "main",
+       "when": null,
+       "repeat": false,
+       "choose": [
+        "act"
+       ],
+       "otherwise": null
+      }
+     ]
+    },
+    "actions": [
+     {
+      "node": "action",
+      "name": "act",
+      "params": [],
+      "require": [
+       {
+        "node": "bool",
+        "value": true
+       }
+      ],
+      "cost": null,
+      "effect": [
+       {
+        "node": "assign",
+        "target": {
+         "name": "score",
+         "key": {
+          "node": "name",
+          "name": "actor"
+         }
+        },
+        "op": "+=",
+        "value": {
+         "node": "int",
+         "value": 1
+        }
+       }
+      ]
+     }
+    ],
+    "procedures": [],
+    "triggers": [],
+    "end": [
+     {
+      "node": "condition",
+      "name": "c",
+      "per": null,
+      "when": {
+       "node": "binary",
+       "op": ">=",
+       "left": {
+        "node": "name",
+        "name": "turns"
+       },
+       "right": {
+        "node": "int",
+        "value": 3
+       }
+      },
+      "outcome": {
+       "kind": "draw",
+       "player": null
+      }
+     }
+    ],
+    "scoring": null,
+    "invariants": [],
+    "goals": []
+   },
+   "us207": []
+  },
+  {
    "name": "annotation above a statement",
    "section": "3.5",
    "code": null,
@@ -6400,6 +6553,33 @@
    "section": "3.2",
    "code": "E1031",
    "source": "/// doc\ndsl 0\n\ngame g {\n  title: \"G\"\n}\n\nplayers {\n  count: 2\n}\n\ncomponents {\n  enum colour { red, blue }\n  token stone {\n    copies: 3\n    start: supply\n  }\n  counter score per player: int 0 to 100 = 0\n}\n\nzones {\n  zone supply { visibility: public }\n  zone deck {\n    visibility: hidden\n    ordered: true\n  }\n}\n\nturn {\n  order: seats\n  step main { choose: act }\n}\n\nactions {\n  action act {\n    require { true }\n    effect {\n      score(actor) += 1\n    }\n  }\n}\n\nend {\n  condition c {\n    when: turns >= 3\n    outcome: draw\n  }\n}\n",
+   "source_hex": null,
+   "python_ast": null,
+   "us207": []
+  },
+  {
+   "name": "doc comment after code",
+   "section": "3.4",
+   "code": "E1031",
+   "source": "dsl 0\n\ngame g {\n  title: \"G\"\n}\n\nplayers {\n  count: 2  /// two\n}\n\ncomponents {\n  enum colour { red, blue }\n  token stone {\n    copies: 3\n    start: supply\n  }\n  counter score per player: int 0 to 100 = 0\n}\n\nzones {\n  zone supply { visibility: public }\n  zone deck {\n    visibility: hidden\n    ordered: true\n  }\n}\n\nturn {\n  order: seats\n  step main { choose: act }\n}\n\nactions {\n  action act {\n    require { true }\n    effect {\n      score(actor) += 1\n    }\n  }\n}\n\nend {\n  condition c {\n    when: turns >= 3\n    outcome: draw\n  }\n}\n",
+   "source_hex": null,
+   "python_ast": null,
+   "us207": []
+  },
+  {
+   "name": "doc comment after a comma in a list",
+   "section": "3.4",
+   "code": "E1031",
+   "source": "dsl 0\n\ngame g {\n  title: \"G\"\n}\n\nplayers {\n  count: 2\n}\n\ncomponents {\n  enum colour { red, /// x\n    blue }\n  token stone {\n    copies: 3\n    start: supply\n  }\n  counter score per player: int 0 to 100 = 0\n}\n\nzones {\n  zone supply { visibility: public }\n  zone deck {\n    visibility: hidden\n    ordered: true\n  }\n}\n\nturn {\n  order: seats\n  step main { choose: act }\n}\n\nactions {\n  action act {\n    require { true }\n    effect {\n      score(actor) += 1\n    }\n  }\n}\n\nend {\n  condition c {\n    when: turns >= 3\n    outcome: draw\n  }\n}\n",
+   "source_hex": null,
+   "python_ast": null,
+   "us207": []
+  },
+  {
+   "name": "doc comment after a closing brace",
+   "section": "3.4",
+   "code": "E1031",
+   "source": "dsl 0\n\ngame g {\n  title: \"G\"\n}\n\nplayers {\n  count: 2\n}  /// done\n\ncomponents {\n  enum colour { red, blue }\n  token stone {\n    copies: 3\n    start: supply\n  }\n  counter score per player: int 0 to 100 = 0\n}\n\nzones {\n  zone supply { visibility: public }\n  zone deck {\n    visibility: hidden\n    ordered: true\n  }\n}\n\nturn {\n  order: seats\n  step main { choose: act }\n}\n\nactions {\n  action act {\n    require { true }\n    effect {\n      score(actor) += 1\n    }\n  }\n}\n\nend {\n  condition c {\n    when: turns >= 3\n    outcome: draw\n  }\n}\n",
    "source_hex": null,
    "python_ast": null,
    "us207": []
@@ -11573,7 +11753,7 @@
    "us207": []
   },
   {
-   "line": 181,
+   "line": 182,
    "heading": "3.5 Annotations (T-4)",
    "kind": "annotation",
    "source": "dsl 0\n\nsetup {\n  @assume A1 \"A player may not pass. The rules never mention passing.\"\n  shuffle deck\n}\n",
@@ -11608,7 +11788,7 @@
    "us207": []
   },
   {
-   "line": 190,
+   "line": 191,
    "heading": "3.5 Annotations (T-4)",
    "kind": "truncated_action",
    "source": "dsl 0\n\nactions {\n  /// Take 1 to max_take stones from one heap.\n  @assume A2 \"A player may take from only one heap per turn.\"\n  action take(which: heap_name, amount: int 1 to max_take) {\n    effect {\n      shuffle deck\n    }\n  }\n}\n",
@@ -11674,7 +11854,7 @@
    "us207": []
   },
   {
-   "line": 610,
+   "line": 611,
    "heading": "7.1 `game`",
    "kind": "section",
    "source": "dsl 0\n\n/// Nim, normal play. Stones lie in three heaps. On your turn, take\n/// one or more stones from a single heap. Whoever takes the last\n/// stone wins.\ngame nim {\n  title: \"Nim\"\n}\n",
@@ -11704,7 +11884,7 @@
    "us207": []
   },
   {
-   "line": 623,
+   "line": 624,
    "heading": "7.2 `params` (D-8)",
    "kind": "section",
    "source": "dsl 0\n\nparams {\n  /// Most stones a player may take in one turn.\n  param max_take: int 1 to 20 = 3\n\n  /// Play with open hands.\n  param open_hands: bool = false\n}\n",
@@ -11762,7 +11942,7 @@
    "us207": []
   },
   {
-   "line": 640,
+   "line": 641,
    "heading": "7.3 `players`",
    "kind": "section",
    "source": "dsl 0\n\nplayers {\n  count: 2 to 4\n}\n",
@@ -11792,7 +11972,7 @@
    "us207": []
   },
   {
-   "line": 654,
+   "line": 655,
    "heading": "Enums",
    "kind": "components_items",
    "source": "dsl 0\n\ncomponents {\n  /// The four suits.\n  enum suit { clubs, diamonds, hearts, spades }\n}\n",
@@ -11830,7 +12010,7 @@
    "us207": []
   },
   {
-   "line": 663,
+   "line": 664,
    "heading": "Tokens and cards",
    "kind": "components_items",
    "source": "dsl 0\n\ncomponents {\n  /// A plain stone. All stones are identical.\n  token stone {\n    copies: left_size + middle_size + right_size\n    start: supply\n  }\n\n  /// One card for each rank and suit: 52 cards.\n  card playing_card(rank: int 2 to 14, suit: suit) { start: box }\n}\n",
@@ -11919,7 +12099,7 @@
    "us207": []
   },
   {
-   "line": 687,
+   "line": 688,
    "heading": "Cards with listed faces",
    "kind": "components_items",
    "source": "dsl 0\n\ncomponents {\n  /// A ticket scores its points if its owner connects its two towns.\n  card ticket(a: town, b: town, points: int 1 to 30) {\n    start: ticket_deck\n    faces {\n      ashford, bramble, 3\n      ashford, corrin, 4\n    }\n  }\n}\n",
@@ -12024,7 +12204,7 @@
    ]
   },
   {
-   "line": 703,
+   "line": 704,
    "heading": "Cards with listed faces",
    "kind": "components_items",
    "source": "dsl 0\n\ncomponents {\n  /// Eight cards of each color, ten locomotives, no gray cards.\n  card train_card(face: color) {\n    copies: train_copies(face)\n    start: train_deck\n  }\n}\n",
@@ -12080,7 +12260,7 @@
    "us207": []
   },
   {
-   "line": 715,
+   "line": 716,
    "heading": "Tables",
    "kind": "components_items",
    "source": "dsl 0\n\ncomponents {\n  /// Points for claiming a track of each length.\n  table track_points(length: int 1 to 4): int 1 to 10 {\n    1: 1\n    2: 3\n    3: 5\n    4: 8\n  }\n\n  /// Copies of each train card face.\n  table train_copies(face: color): int 0 to 20 {\n    red: 8\n    blue: 8\n    green: 8\n    locomotive: 10\n    gray: 0\n  }\n}\n",
@@ -12286,7 +12466,7 @@
    ]
   },
   {
-   "line": 742,
+   "line": 743,
    "heading": "Counters",
    "kind": "components_items",
    "source": "dsl 0\n\ncomponents {\n  /// Points of each player.\n  counter score per player: int 0 to 500 = 0\n\n  /// Rounds played so far.\n  counter round: int 0 to 1_000 = 0\n}\n",
@@ -12348,7 +12528,7 @@
    "us207": []
   },
   {
-   "line": 763,
+   "line": 764,
    "heading": "Graphs",
    "kind": "section",
    "source": "dsl 0\n\nboard {\n  /// The rail network.\n  graph network {\n    /// Cities on the map.\n    node city { atlanta, boston, chicago, nashville }\n\n    /// Routes between cities. A double route is two edges.\n    edge route {\n      atlanta_nashville: atlanta, nashville\n      boston_chicago: boston, chicago\n      boston_chicago_2: boston, chicago\n    }\n  }\n}\n",
@@ -12422,7 +12602,7 @@
    "us207": []
   },
   {
-   "line": 787,
+   "line": 788,
    "heading": "Graphs",
    "kind": "section",
    "source": "dsl 0\n\nboard {\n  /// The rail network of the sketch in section 17.2.\n  graph network {\n    /// Towns on the map.\n    node town { ashford, bramble, corrin, dunmore }\n\n    /// Tracks with their length and color. Two tracks that join the\n    /// same towns form a double track.\n    edge track(length: int 1 to 4, color: color) {\n      ashford_bramble: ashford, bramble, 2, red\n      bramble_corrin: bramble, corrin, 1, blue\n      bramble_corrin_2: bramble, corrin, 1, green\n      corrin_dunmore: corrin, dunmore, 4, gray\n    }\n  }\n}\n",
@@ -12564,7 +12744,7 @@
    ]
   },
   {
-   "line": 813,
+   "line": 814,
    "heading": "Grids",
    "kind": "section",
    "source": "dsl 0\n\nboard {\n  /// The playing field.\n  grid field {\n    cell square\n    width: 8\n    height: 8\n  }\n}\n",
@@ -12605,7 +12785,7 @@
    "us207": []
   },
   {
-   "line": 830,
+   "line": 831,
    "heading": "7.6 `zones`",
    "kind": "section",
    "source": "dsl 0\n\nzones {\n  /// Stones waiting to be placed during setup.\n  zone supply { visibility: public }\n\n  /// Face-down pile. Nobody sees its order, not even the owner.\n  zone pile per player {\n    visibility: hidden\n    ordered: true\n  }\n\n  /// Cards in hand, seen only by their owner.\n  zone hand per player { visibility: owner }\n}\n",
@@ -12654,7 +12834,7 @@
    "us207": []
   },
   {
-   "line": 857,
+   "line": 858,
    "heading": "7.7 `setup`",
    "kind": "section",
    "source": "dsl 0\n\nsetup {\n  shuffle box\n  deal all from box to pile\n}\n",
@@ -12698,7 +12878,7 @@
    "us207": []
   },
   {
-   "line": 868,
+   "line": 869,
    "heading": "7.8 `turn`",
    "kind": "section",
    "source": "dsl 0\n\nturn {\n  order: seats\n\n  /// Draw, then play.\n  step refill { choose: draw_card }\n  step play { choose: play_card, pass }\n}\n",
@@ -12750,7 +12930,7 @@
    "us207": []
   },
   {
-   "line": 886,
+   "line": 887,
    "heading": "7.8 `turn`",
    "kind": "section",
    "source": "dsl 0\n\nturn {\n  order: seats\n\n  /// Draw cards, claim a track or draw tickets. Pass only when\n  /// nothing else is possible.\n  step main {\n    when: turns >= count(players)\n    choose: draw_face_up, draw_from_deck, claim_route, draw_tickets\n    otherwise: pass\n  }\n\n  /// Keep some of the tickets just drawn; in the opening turn, the\n  /// tickets dealt in setup.\n  step choose_tickets {\n    when: count(pending(actor)) > 0\n    choose: keep_tickets\n  }\n\n  /// Draw again while the turn allows more cards.\n  step second_draw {\n    when: drawn in 1 to cards_per_draw - 1\n    repeat: true\n    choose: draw_face_up, draw_from_deck\n  }\n}\n",
@@ -12881,7 +13061,7 @@
    ]
   },
   {
-   "line": 924,
+   "line": 925,
    "heading": "7.9 `actions`",
    "kind": "section",
    "source": "dsl 0\n\nactions {\n  /// Take 1 to max_take stones from one heap.\n  action take(which: heap_name, amount: int 1 to max_take) {\n    require { count(heap(which)) >= amount }\n    effect {\n      move amount from heap(which) to taken\n    }\n  }\n}\n",
@@ -12985,7 +13165,7 @@
    "us207": []
   },
   {
-   "line": 945,
+   "line": 946,
    "heading": "7.10 `triggers`",
    "kind": "section",
    "source": "dsl 0\n\ntriggers {\n  /// When the draw pile runs out, the discards become a new one.\n  trigger reshuffle {\n    on: emptied(draw_pile)\n    when: count(discard) > 0\n    effect {\n      move all from discard to draw_pile\n      shuffle draw_pile\n    }\n  }\n}\n",
@@ -13066,7 +13246,7 @@
    "us207": []
   },
   {
-   "line": 970,
+   "line": 971,
    "heading": "7.10 `triggers`",
    "kind": "section",
    "source": "dsl 0\n\ntriggers {\n  /// A player who ends a turn with two trains or fewer starts the last\n  /// round: everyone, that player included, has one more turn.\n  trigger last_round {\n    on: turn_end\n    when: end_turn == 0 and trains_left(actor) <= 2\n    effect {\n      end_turn = turns + count(players)\n    }\n  }\n}\n",
@@ -13167,7 +13347,7 @@
    ]
   },
   {
-   "line": 986,
+   "line": 987,
    "heading": "7.11 `end`",
    "kind": "section",
    "source": "dsl 0\n\nend {\n  /// A player with no cards left loses.\n  condition out_of_cards per player {\n    when: count(pile(player)) == 0\n    outcome: lose(player)\n  }\n\n  /// Long games are stopped and count as a draw.\n  condition turn_limit {\n    when: turns >= max_turns\n    outcome: draw\n  }\n}\n",
@@ -13252,7 +13432,7 @@
    "us207": []
   },
   {
-   "line": 1014,
+   "line": 1015,
    "heading": "7.12 `scoring`",
    "kind": "section",
    "source": "dsl 0\n\nscoring {\n  // One point for every two cards left in hand.\n  final {\n    for p in players {\n      score(p) += count(hand(p)) / 2\n    }\n  }\n  rank_by: score, gems\n}\n",
@@ -13331,7 +13511,7 @@
    "us207": []
   },
   {
-   "line": 1031,
+   "line": 1032,
    "heading": "7.13 `invariants` (D-10)",
    "kind": "section",
    "source": "dsl 0\n\ninvariants {\n  /// Setup places every stone, so the supply stays empty.\n  invariant supply_empty_after_setup: count(supply) == 0\n}\n",
@@ -13381,7 +13561,7 @@
    "us207": []
   },
   {
-   "line": 1043,
+   "line": 1044,
    "heading": "7.14 `goals` (D-10)",
    "kind": "section",
    "source": "dsl 0\n\ngoals {\n  /// Nim has no luck, so a game ends within a few turns.\n  goal short_games: median(turns) in 3 to 12\n\n  /// The first player should not have a big edge.\n  goal fair_start: win_rate(seat: 1) <= 55%\n}\n",
@@ -13455,7 +13635,7 @@
    "us207": []
   },
   {
-   "line": 1061,
+   "line": 1062,
    "heading": "7.15 `procedures`",
    "kind": "section",
    "source": "dsl 0\n\nprocedures {\n  /// If the deck is empty, the discards become a new shuffled deck.\n  procedure restock_deck {\n    if count(train_deck) == 0 and count(discard) > 0 {\n      move all from discard to bottom of train_deck\n      shuffle train_deck\n    }\n  }\n\n  /// Draw the top train card into a hand, restocking the deck first.\n  procedure draw_card(p: player) {\n    do restock_deck\n    if count(train_deck) > 0 {\n      move 1 from train_deck to hand(p)\n    }\n  }\n}\n",
@@ -13632,7 +13812,7 @@
    ]
   },
   {
-   "line": 1186,
+   "line": 1187,
    "heading": "8.7 Graph functions (US-207)",
    "kind": "expressions",
    "source": "dsl 0\n\ninvariants {\n  invariant e0: connected(t.a, t.b, r for r in track if claimed_by(r) == seat(p))\n  invariant e1: longest_trail(r.length for r in track if claimed_by(r) == seat(p))\n}\n",
@@ -13768,7 +13948,7 @@
    ]
   },
   {
-   "line": 1216,
+   "line": 1217,
    "heading": "9.1 `move`",
    "kind": "statements",
    "source": "dsl 0\n\nsetup {\n  move amount from heap(which) to taken\n  move 1 from pile(p) to battle(p)\n  move all from battle(p) to bottom of pile(actor)\n}\n",
@@ -13859,7 +14039,7 @@
    "us207": []
   },
   {
-   "line": 1239,
+   "line": 1240,
    "heading": "9.1 `move`",
    "kind": "statements",
    "source": "dsl 0\n\nsetup {\n  move (route.length - locomotives) train_card(face) from hand(actor) to discard\n  move 1 train_card(face) from market to hand(actor)\n  move all train_card(locomotive) from market to discard\n}\n",
@@ -13985,7 +14165,7 @@
    ]
   },
   {
-   "line": 1252,
+   "line": 1253,
    "heading": "9.2 `deal`",
    "kind": "statements",
    "source": "dsl 0\n\nsetup {\n  deal all from box to pile\n  deal hand_size from deck to hand\n}\n",
@@ -14034,7 +14214,7 @@
    "us207": []
   },
   {
-   "line": 1271,
+   "line": 1272,
    "heading": "9.4 `let` and `roll`",
    "kind": "statements",
    "source": "dsl 0\n\nsetup {\n  let mine = top(battle(actor)).rank\n  let die = roll 1 to 6\n}\n",
@@ -14098,7 +14278,7 @@
    "us207": []
   },
   {
-   "line": 1281,
+   "line": 1282,
    "heading": "9.5 Assignment",
    "kind": "statements",
    "source": "dsl 0\n\nsetup {\n  score(actor) += 3\n  trains(actor) -= r.length\n  round = 0\n}\n",
@@ -14172,7 +14352,7 @@
    "us207": []
   },
   {
-   "line": 1293,
+   "line": 1294,
    "heading": "9.6 `if`",
    "kind": "statements",
    "source": "dsl 0\n\nsetup {\n  if mine > theirs {\n    move all from battle(p) to bottom of pile(actor)\n  } else if theirs > mine {\n    move all from battle(p) to bottom of pile(next(actor))\n  } else {\n    move all from battle(p) to bottom of pile(p)\n  }\n}\n",
@@ -14307,7 +14487,7 @@
    "us207": []
   },
   {
-   "line": 1307,
+   "line": 1308,
    "heading": "9.7 `for`",
    "kind": "statements",
    "source": "dsl 0\n\nsetup {\n  for p in players {\n    move 1 from pile(p) to battle(p)\n  }\n}\n",
@@ -14368,7 +14548,7 @@
    "us207": []
   },
   {
-   "line": 1317,
+   "line": 1318,
    "heading": "9.8 Moving one component (US-207)",
    "kind": "statements",
    "source": "dsl 0\n\nsetup {\n  move at(pending(actor), 3) to tickets(actor)\n  move at(hand(actor), 1) to bottom of discard\n}\n",
@@ -14457,7 +14637,7 @@
    ]
   },
   {
-   "line": 1327,
+   "line": 1328,
    "heading": "9.8 Moving one component (US-207)",
    "kind": "statements",
    "source": "dsl 0\n\nsetup {\n  let first = at(pending(actor), 1)\n  let second = at(pending(actor), 2)\n  move second to tickets(actor)\n  move first to tickets(actor)\n}\n",
@@ -14565,7 +14745,7 @@
    ]
   },
   {
-   "line": 1338,
+   "line": 1339,
    "heading": "9.9 `do`",
    "kind": "statements",
    "source": "dsl 0\n\nsetup {\n  do refill_market\n  do draw_card(actor)\n}\n",
@@ -14610,7 +14790,7 @@
    ]
   },
   {
-   "line": 2068,
+   "line": 2069,
    "heading": "17.2 Sketch: a route-building game (US-207)",
    "kind": "file",
    "source": "dsl 0\n\n/// A route-building game on an invented map, in the style of Ticket to\n/// Ride. Draw train cards, claim tracks with cards of one color, and\n/// connect the towns on your tickets. Abridged: two players, four towns.\ngame rail_sketch {\n  title: \"Rail sketch\"\n}\n\nparams {\n  /// Train cards a player may draw in one turn.\n  param cards_per_draw: int 1 to 5 = 2\n\n  /// Face-up train cards in the market.\n  param market_size: int 1 to 9 = 5\n\n  /// Trains each player starts with. Low on this small map, so that the\n  /// last round is reached.\n  param starting_trains: int 3 to 99 = 5\n\n  /// Train cards dealt to each player in setup.\n  param starting_hand: int 0 to 9 = 4\n\n  /// Tickets dealt to each player in setup, and drawn by `draw_tickets`.\n  param starting_tickets: int 1 to 3 = 3\n  param tickets_per_draw: int 1 to 3 = 3\n\n  /// Tickets a player must keep in the opening turn.\n  param opening_keep: int 1 to 3 = 2\n\n  /// A market with this many locomotives is replaced, at most\n  /// max_market_replacements times in a row.\n  param locomotive_limit: int 1 to 9 = 3\n  param max_market_replacements: int 0 to 9 = 3\n\n  /// With at least this many players, both tracks of a double track\n  /// can be claimed, by different players.\n  param double_track_players: int 2 to 6 = 4\n\n  /// A turn that ends with this many trains or fewer starts the last round.\n  param last_round_trains: int 0 to 99 = 2\n\n  /// Bonus for the longest trail.\n  param trail_bonus_points: int 0 to 99 = 10\n\n  /// The game is stopped and scored after this many turns.\n  param max_turns: int 1 to 100_000 = 1_000\n}\n\nplayers {\n  count: 2\n}\n\ncomponents {\n  /// Card faces and track colors in one enum, because they share values.\n  /// A locomotive stands in for any color; a gray track takes any color.\n  enum color { red, blue, green, locomotive, gray }\n\n  /// Copies of each train card face. There are no gray cards.\n  table train_copies(face: color): int 0 to 20 {\n    red: 8\n    blue: 8\n    green: 8\n    locomotive: 10\n    gray: 0\n  }\n\n  /// 1 for a kept ticket, 0 for a returned one: adds up kept tickets.\n  table kept(keep: bool): int 0 to 1 {\n    false: 0\n    true: 1\n  }\n\n  /// Points for claiming a track of each length.\n  table track_points(length: int 1 to 4): int 1 to 10 {\n    1: 1\n    2: 3\n    3: 5\n    4: 8\n  }\n\n  /// A train card: ids 0 to 23 colors, 24 to 33 locomotives.\n  card train_card(face: color) {\n    copies: train_copies(face)\n    start: train_deck\n  }\n\n  /// A ticket scores its points if its owner connects its two towns.\n  card ticket(a: town, b: town, points: int 1 to 30) {\n    start: ticket_deck\n    faces {\n      ashford, bramble, 3\n      ashford, corrin, 4\n      ashford, dunmore, 9\n      bramble, corrin, 2\n      bramble, dunmore, 7\n      corrin, dunmore, 5\n    }\n  }\n\n  /// Points of each player.\n  counter score per player: int -1_000 to 1_000 = 0\n\n  /// Trains a player can still place.\n  counter trains_left per player: int 0 to 99 = starting_trains\n\n  /// Seat of the player who claimed a track, or 0 while it is free.\n  counter claimed_by per track: int 0 to count(players) = 0\n\n  /// Train cards drawn in the current turn. A draw that ends the drawing\n  /// (a face-up locomotive, or no card left) sets it to cards_per_draw.\n  counter drawn: int 0 to cards_per_draw = 0\n\n  /// The turn after which the game ends, or 0 before the last round.\n  counter end_turn: int 0 to max_turns + count(players) = 0\n\n  /// Consecutive passes.\n  counter passes: int 0 to count(players) = 0\n\n  /// Tickets completed, set by the final scoring.\n  counter tickets_completed per player: int 0 to 6 = 0\n\n  /// Length of the longest trail, set by the final scoring.\n  counter trail_length per player: int 0 to 99 = 0\n\n  /// 1 for the players with the longest trail.\n  counter trail_bonus per player: int 0 to 1 = 0\n}\n\nboard {\n  /// The rail network.\n  graph network {\n    /// Towns on the map.\n    node town { ashford, bramble, corrin, dunmore }\n\n    /// Tracks with their length and color. Two tracks that join the\n    /// same towns form a double track.\n    edge track(length: int 1 to 4, color: color) {\n      ashford_bramble: ashford, bramble, 2, red\n      bramble_corrin: bramble, corrin, 1, blue\n      bramble_corrin_2: bramble, corrin, 1, green\n      corrin_dunmore: corrin, dunmore, 4, gray\n    }\n  }\n}\n\nzones {\n  /// Face-down train cards.\n  zone train_deck {\n    visibility: hidden\n    ordered: true\n  }\n\n  /// Face-up train cards anyone may take.\n  zone market { visibility: public }\n\n  /// Spent train cards, face up.\n  zone discard { visibility: public }\n\n  /// Train cards in hand.\n  zone hand per player { visibility: owner }\n\n  /// Face-down tickets.\n  zone ticket_deck {\n    visibility: hidden\n    ordered: true\n  }\n\n  /// Tickets drawn but not yet kept or returned.\n  zone pending per player { visibility: owner }\n\n  /// Tickets a player keeps until the end.\n  zone tickets per player { visibility: owner }\n}\n\nsetup {\n  shuffle train_deck\n  shuffle ticket_deck\n  deal starting_hand from train_deck to hand\n  do refill_market\n  deal starting_tickets from ticket_deck to pending\n}\n\nturn {\n  order: seats\n\n  /// Draw cards, claim a track or draw tickets. Pass only when\n  /// nothing else is possible.\n  step main {\n    when: turns >= count(players)\n    choose: draw_face_up, draw_from_deck, claim_route, draw_tickets\n    otherwise: pass\n  }\n\n  /// Keep some of the tickets just drawn; in the opening turn, the\n  /// tickets dealt in setup.\n  step choose_tickets {\n    when: count(pending(actor)) > 0\n    choose: keep_tickets\n  }\n\n  /// Draw again while the turn allows more cards.\n  step second_draw {\n    when: drawn in 1 to cards_per_draw - 1\n    repeat: true\n    choose: draw_face_up, draw_from_deck\n  }\n}\n\nactions {\n  /// Take a face-up card. A locomotive may only be the first card of\n  /// a turn, and then it is the only one.\n  action draw_face_up(face: color) {\n    require {\n      count(market, train_card(face)) > 0\n      face != locomotive or drawn == 0\n    }\n    effect {\n      move 1 train_card(face) from market to hand(actor)\n      if face == locomotive {\n        drawn = cards_per_draw\n      } else {\n        drawn += 1\n      }\n      do refill_market\n      do stop_drawing_if_stuck\n      passes = 0\n    }\n  }\n\n  /// Take the top card of the deck.\n  action draw_from_deck {\n    require { count(train_deck) > 0 or count(discard) > 0 }\n    effect {\n      do draw_card(actor)\n      drawn += 1\n      do stop_drawing_if_stuck\n      passes = 0\n    }\n  }\n\n  /// Claim a free track: pay its length in cards of one color, with\n  /// locomotives standing in for any of them.\n  action claim_route(route: track, face: color, locomotives: int 0 to 4) {\n    require {\n      claimed_by(route) == 0\n      // With few players, a claimed track closes its twin for everyone.\n      count(players) >= double_track_players or all(claimed_by(t) == 0 for t in parallel(route))\n      // Nobody claims both tracks of a double track.\n      all(claimed_by(t) != seat(actor) for t in parallel(route))\n      locomotives <= route.length\n      // Paying with locomotives only: they cover the whole length.\n      face != locomotive or locomotives == route.length\n      // Paying with a color: at least one card of it, matching the track\n      // unless the track is gray.\n      face == locomotive or locomotives < route.length\n      face == locomotive or route.color == gray or route.color == face\n    }\n    cost {\n      move (route.length - locomotives) train_card(face) from hand(actor) to discard\n      move locomotives train_card(locomotive) from hand(actor) to discard\n      trains_left(actor) -= route.length\n    }\n    effect {\n      claimed_by(route) = seat(actor)\n      score(actor) += track_points(route.length)\n      do refill_market\n      passes = 0\n    }\n  }\n\n  /// Draw up to three tickets.\n  action draw_tickets {\n    require { count(ticket_deck) > 0 }\n    effect {\n      move min(tickets_per_draw, count(ticket_deck)) from ticket_deck to pending(actor)\n      passes = 0\n    }\n  }\n\n  /// Keep at least one of the pending tickets, opening_keep in the\n  /// opening turn. The others go under the ticket deck, lowest first.\n  action keep_tickets(keep_1: bool, keep_2: bool, keep_3: bool) {\n    require {\n      // Only a position that holds a ticket can be kept.\n      not keep_2 or count(pending(actor)) >= 2\n      not keep_3 or count(pending(actor)) >= 3\n      kept(keep_1) + kept(keep_2) + kept(keep_3) >= 1\n      turns >= count(players) or kept(keep_1) + kept(keep_2) + kept(keep_3) >= opening_keep\n    }\n    effect {\n      // Highest position first, so that lower positions do not shift.\n      if keep_3 {\n        move at(pending(actor), 3) to tickets(actor)\n      }\n      if keep_2 {\n        move at(pending(actor), 2) to tickets(actor)\n      }\n      if keep_1 {\n        move at(pending(actor), 1) to tickets(actor)\n      }\n      move all from pending(actor) to bottom of ticket_deck\n      passes = 0\n    }\n  }\n\n  /// Do nothing. Offered only when no other action is possible.\n  action pass {\n    effect {\n      passes += 1\n    }\n  }\n}\n\nprocedures {\n  /// If the deck is empty, the discards become a new shuffled deck.\n  procedure restock_deck {\n    if count(train_deck) == 0 and count(discard) > 0 {\n      move all from discard to bottom of train_deck\n      shuffle train_deck\n    }\n  }\n\n  /// Draw the top train card into a hand, restocking the deck first.\n  procedure draw_card(p: player) {\n    do restock_deck\n    if count(train_deck) > 0 {\n      move 1 from train_deck to hand(p)\n    }\n  }\n\n  /// Turn up cards until the market is full or no card is left.\n  procedure fill_market {\n    for slot in 1 to market_size {\n      if count(market) < market_size {\n        do restock_deck\n        if count(train_deck) > 0 {\n          move 1 from train_deck to market\n        }\n      }\n    }\n  }\n\n  /// Fill the market, then replace it while it shows locomotive_limit\n  /// locomotives, at most max_market_replacements times.\n  procedure refill_market {\n    do fill_market\n    for replacement in 1 to max_market_replacements {\n      if count(market, train_card(locomotive)) >= locomotive_limit {\n        move all from market to discard\n        do fill_market\n      }\n    }\n  }\n\n  /// End the drawing when no card can be drawn any more.\n  procedure stop_drawing_if_stuck {\n    if count(train_deck) == 0 and count(discard) == 0 {\n      if count(market, train_card(locomotive)) == count(market) {\n        drawn = cards_per_draw\n      }\n    }\n  }\n}\n\ntriggers {\n  /// A player who ends a turn with last_round_trains trains or fewer\n  /// starts the last round: everyone, that player included, has one\n  /// more turn.\n  trigger last_round {\n    on: turn_end\n    when: end_turn == 0 and trains_left(actor) <= last_round_trains\n    effect {\n      end_turn = turns + count(players)\n    }\n  }\n\n  /// Every turn starts with no card drawn.\n  trigger new_turn {\n    on: turn_end\n    effect {\n      drawn = 0\n    }\n  }\n}\n\nend {\n  /// The last round is over.\n  condition final_round {\n    when: end_turn > 0 and turns >= end_turn\n    outcome: by_score\n  }\n\n  /// Every player passed, one after another.\n  condition stalemate {\n    when: passes >= count(players)\n    outcome: by_score\n  }\n\n  /// Long games are stopped and scored.\n  condition turn_limit {\n    when: turns >= max_turns\n    outcome: by_score\n  }\n}\n\nscoring {\n  final {\n    for p in players {\n      for t in tickets(p) {\n        if connected(t.a, t.b, r for r in track if claimed_by(r) == seat(p)) {\n          score(p) += t.points\n          tickets_completed(p) += 1\n        } else {\n          score(p) -= t.points\n        }\n      }\n      trail_length(p) = longest_trail(r.length for r in track if claimed_by(r) == seat(p))\n    }\n    for p in players {\n      if trail_length(p) > 0 and all(trail_length(p) >= trail_length(q) for q in players) {\n        score(p) += trail_bonus_points\n        trail_bonus(p) = 1\n      }\n    }\n  }\n  rank_by: score, tickets_completed, trail_bonus\n}\n",
