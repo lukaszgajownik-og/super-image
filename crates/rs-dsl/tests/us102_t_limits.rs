@@ -322,7 +322,7 @@ fn us102_deepest_ast_reads_back_from_json() {
 #[test]
 fn us102_examples_fit_in_256kib_stack() {
     on_stack(256 * 1024, || {
-        for src in [NIM, WAR, EVERYTHING] {
+        for src in [nim(), war(), EVERYTHING] {
             let p = parse_ok(src);
             let back: Program = serde_json::from_str(&serde_json::to_string(&p).unwrap()).unwrap();
             assert_eq!(back, p);
@@ -482,8 +482,8 @@ fn us102_header_trailing_comment_without_final_newline() {
 fn us102_final_newline_changes_nothing() {
     let mut failures = Vec::new();
     for src in [
-        NIM,
-        WAR,
+        nim(),
+        war(),
         EVERYTHING,
         SMALL,
         "dsl 0\n",

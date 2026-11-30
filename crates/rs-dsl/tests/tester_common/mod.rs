@@ -10,8 +10,34 @@ use jsonschema::Validator;
 use rs_dsl::{Diagnostic, Program};
 use serde_json::Value;
 
-pub const NIM: &str = include_str!("../../../../games/nim/nim.rsm");
-pub const WAR: &str = include_str!("../../../../games/war/war.rsm");
+/// Reads an example from `games/` once. At run time, not with
+/// `include_str!`: the scratch workspaces of the US-002 and US-005 tests
+/// copy only `crates/`, where `include_str!` of `games/` does not compile.
+#[allow(
+    clippy::disallowed_methods,
+    reason = "host-side integration test: reads the examples from games/"
+)]
+fn example(cell: &'static OnceLock<String>, name: &str) -> &'static str {
+    cell.get_or_init(|| {
+        let path = format!(
+            "{}/../../games/{name}/{name}.rsm",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"))
+    })
+}
+
+/// `games/nim/nim.rsm`.
+pub fn nim() -> &'static str {
+    static CELL: OnceLock<String> = OnceLock::new();
+    example(&CELL, "nim")
+}
+
+/// `games/war/war.rsm`.
+pub fn war() -> &'static str {
+    static CELL: OnceLock<String> = OnceLock::new();
+    example(&CELL, "war")
+}
 
 /// The smallest file that has every required section (section 5.1). The
 /// parser does not check required sections (that is E2001), but a full file

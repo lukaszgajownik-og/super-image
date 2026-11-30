@@ -167,8 +167,8 @@ fn mutated_example() -> impl Strategy<Value = String> {
         0usize..6,
         prop::sample::select(VOCAB),
     );
-    (any::<bool>(), prop::collection::vec(edit, 1..4)).prop_map(|(nim, edits)| {
-        let mut chars: Vec<char> = if nim { NIM } else { WAR }.chars().collect();
+    (any::<bool>(), prop::collection::vec(edit, 1..4)).prop_map(|(is_nim, edits)| {
+        let mut chars: Vec<char> = if is_nim { nim() } else { war() }.chars().collect();
         for (at, len, with) in edits {
             let start = at.index(chars.len().max(1)).min(chars.len());
             let end = start.saturating_add(len).min(chars.len());

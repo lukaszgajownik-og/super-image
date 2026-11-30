@@ -207,7 +207,7 @@ fn check_spans(source: &str) -> usize {
 // US-102 D-5: every span of Nim, War and a file with every construct.
 #[test]
 fn us102_spans_cover_exactly_their_text() {
-    for src in [NIM, WAR, SMALL, EVERYTHING] {
+    for src in [nim(), war(), SMALL, EVERYTHING] {
         let n = check_spans(src);
         assert!(n > 50 || src == SMALL, "only {n} spans checked");
     }
@@ -234,7 +234,7 @@ fn variants(src: &str) -> Vec<(&'static str, String)> {
 // US-102 D-5 section 3.1: tabs, CRLF, BOM, no final newline.
 #[test]
 fn us102_spans_exact_with_tabs_crlf_bom_and_no_final_newline() {
-    for src in [NIM, WAR, EVERYTHING] {
+    for src in [nim(), war(), EVERYTHING] {
         let base = to_json(&parse_ok(src));
         for (what, v) in variants(src) {
             let n = check_spans(&v);
@@ -255,7 +255,7 @@ fn us102_spans_exact_with_tabs_crlf_bom_and_no_final_newline() {
 
 /// A Nim line with non-ASCII text in its string and its comment.
 fn nim_with(title: &str) -> String {
-    NIM.replace(
+    nim().replace(
         "  title: \"Nim\"\n",
         &format!("  title: \"{title}\"  // {title}\n"),
     )
@@ -279,7 +279,7 @@ fn us102_error_columns_count_scalar_values() {
     for (title, len) in cases {
         // `title: "<t>" x` is E1035, more than one item on a line; `x` is at
         // column 3 + len("title: \"") + len + len("\" ") = 13 + len.
-        let src = NIM.replace("  title: \"Nim\"\n", &format!("  title: \"{title}\" x\n"));
+        let src = nim().replace("  title: \"Nim\"\n", &format!("  title: \"{title}\" x\n"));
         let d = parse_err(&src);
         assert_eq!(d.code, rs_dsl::Code::E1035, "{title:?}: {d:?}");
         let col = 13 + len;
@@ -311,7 +311,7 @@ fn us102_assume_span_counts_scalar_values() {
         ("\\\"q\\\"", 5),
     ] {
         let line = format!("    @assume A1 \"{text}\"");
-        let src = NIM.replace(
+        let src = nim().replace(
             "    @assume A1 \"A player may not pass. The rules never mention passing.\"",
             &line,
         );
@@ -356,7 +356,7 @@ fn us102_e1001_points_at_the_version() {
 #[test]
 fn us102_non_ascii_name_span() {
     for (name, len) in [("ręka", 4), ("hand_ż", 6), ("żółw", 4)] {
-        let src = NIM.replace("zone taken {", &format!("zone {name} {{"));
+        let src = nim().replace("zone taken {", &format!("zone {name} {{"));
         let d = parse_err(&src);
         assert_eq!(d.code, rs_dsl::Code::E1019, "{name}: {d:?}");
         assert_eq!(
@@ -385,8 +385,8 @@ fn us102_non_ascii_strings_and_comments_are_verbatim() {
 // of such a file points inside it.
 #[test]
 fn us102_no_final_newline() {
-    let src = NIM.trim_end_matches('\n');
-    assert_eq!(parse_ok(src), parse_ok(NIM));
+    let src = nim().trim_end_matches('\n');
+    assert_eq!(parse_ok(src), parse_ok(nim()));
     // Missing closing brace at the very end.
     let cut = src.strip_suffix('}').unwrap();
     let d = parse_err(cut);
@@ -428,12 +428,12 @@ fn us102_lone_carriage_return() {
 // the start, section 3.1).
 #[test]
 fn us102_bom_only_at_the_start() {
-    let src = NIM.replace("players {", "\u{feff}players {");
+    let src = nim().replace("players {", "\u{feff}players {");
     let d = parse_err(&src);
     check_diagnostic_shape(&src, &d).unwrap();
     assert_eq!((d.span.line, d.span.column), (24, 1), "{d:?}");
     // Two BOMs: only the first one is ignored.
-    let two = format!("\u{feff}\u{feff}{NIM}");
+    let two = format!("\u{feff}\u{feff}{}", nim());
     let d = parse_err(&two);
     assert_eq!(
         d.code,

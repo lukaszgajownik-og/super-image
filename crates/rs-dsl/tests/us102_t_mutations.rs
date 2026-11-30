@@ -79,7 +79,7 @@ fn us102_normalised_examples_match_the_reference() {
     // A swap of a token with itself does not exist, so use a duplicate of a
     // blank line: `\n\n` -> `\n\n\n` changes only blank-line trivia, which
     // both sides drop.
-    for (game, src) in [("nim", NIM), ("war", WAR)] {
+    for (game, src) in [("nim", nim()), ("war", war())] {
         let blank = src.find("\n\n").unwrap() + 1;
         let case = data["cases"]
             .as_array()
@@ -202,7 +202,7 @@ fn us102_mutations_agree_with_the_reference_parser() {
     let mut shapes = Vec::new();
     let mut known = vec![0_usize; KNOWN_CODE_DIFFERENCES.len()];
     for c in cases {
-        let original = if c["game"] == "nim" { NIM } else { WAR }.as_bytes();
+        let original = if c["game"] == "nim" { nim() } else { war() }.as_bytes();
         let start = usize::try_from(c["start"].as_u64().unwrap()).unwrap();
         let end = usize::try_from(c["end"].as_u64().unwrap()).unwrap();
         let mut bytes = original[..start].to_vec();

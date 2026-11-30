@@ -57,7 +57,7 @@ fn us102_exported_schema_is_the_file_in_the_repo() {
 // US-102 D-5: Nim and War, the full examples, satisfy the schema.
 #[test]
 fn us102_examples_satisfy_the_schema() {
-    for src in [NIM, WAR, SMALL] {
+    for src in [nim(), war(), SMALL] {
         assert_valid(src);
     }
 }
@@ -65,7 +65,7 @@ fn us102_examples_satisfy_the_schema() {
 // US-102 D-5: lossless AST -> JSON -> AST for the examples.
 #[test]
 fn us102_examples_roundtrip_through_json() {
-    for src in [NIM, WAR, SMALL] {
+    for src in [nim(), war(), SMALL] {
         assert_roundtrip(src);
     }
 }
@@ -114,7 +114,7 @@ fn us102_root_has_exactly_the_fields_of_section_13_2() {
 // without spans").
 #[test]
 fn us102_ast_without_spans_is_valid_and_equal() {
-    for src in [NIM, WAR] {
+    for src in [nim(), war()] {
         let program = parse_ok(src);
         let mut v = to_json(&program);
         strip_spans(&mut v);
@@ -133,7 +133,7 @@ type Mutation = Box<dyn Fn(&mut Value)>;
 // tests above mean something.
 #[test]
 fn us102_schema_rejects_broken_asts() {
-    let good = to_json(&parse_ok(NIM));
+    let good = to_json(&parse_ok(nim()));
     let mutations: Vec<(&str, Mutation)> = vec![
         (
             "missing field",
