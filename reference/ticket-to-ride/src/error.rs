@@ -16,17 +16,21 @@ pub enum ErrorKind {
     /// The action is well formed but not legal in this state (spec 12.1,
     /// `E3007`).
     IllegalAction,
-    /// The action names a seat other than the current player.
+    /// The action names a seat outside `1..=n` or a seat that is not the
+    /// current player: it is not in `legal_actions` of that seat (spec
+    /// 10.4, `E3007`, like [`ErrorKind::IllegalAction`]; a separate kind
+    /// only to say why).
     NotCurrentPlayer,
-    /// The game is over; no action applies.
+    /// The game is over; no action applies (spec 10.4, `E3008`).
     GameOver,
     /// A driver went past its safety limit of actions (never expected).
     ActionLimit,
 }
 
 impl ErrorKind {
-    /// Stable code of the error. Codes shared with the spec use its
-    /// numbers; the others are names of this crate.
+    /// Stable code of the error. Errors of `apply` use the codes of spec
+    /// 10.4 (`E3007`, `E3008`, `E3012`); the others are names of this
+    /// crate.
     #[must_use]
     pub fn code(self) -> &'static str {
         match self {
@@ -34,8 +38,8 @@ impl ErrorKind {
             ErrorKind::Param => "param",
             ErrorKind::MalformedAction => "E3012",
             ErrorKind::IllegalAction => "E3007",
-            ErrorKind::NotCurrentPlayer => "not_current_player",
-            ErrorKind::GameOver => "game_over",
+            ErrorKind::NotCurrentPlayer => "E3007",
+            ErrorKind::GameOver => "E3008",
             ErrorKind::ActionLimit => "action_limit",
         }
     }

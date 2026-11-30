@@ -114,23 +114,38 @@ fn us202_reference_is_non_core() {
     assert!(!list("core").contains(&PACKAGE.to_owned()));
 }
 
+/// Every `.rs` file under `dir`, recursively, in path order.
+fn rust_files(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
+    let mut entries: Vec<_> = std::fs::read_dir(dir)
+        .unwrap_or_else(|e| panic!("cannot read {}: {e}", dir.display()))
+        .map(|e| e.expect("dir entry").path())
+        .collect();
+    entries.sort();
+    for path in entries {
+        if path.is_dir() {
+            rust_files(&path, out);
+        } else if path.extension().is_some_and(|x| x == "rs") {
+            out.push(path);
+        }
+    }
+}
+
 // US-202: the sources name no Rulesmith crate (a dependency added later
-// under another name would still show up here).
+// under another name would still show up here). Every file of src/ is
+// read, so a new module is covered without editing this test.
 #[test]
 fn us202_sources_do_not_use_engine_crates() {
-    let sources = [
-        include_str!("../src/lib.rs"),
-        include_str!("../src/action.rs"),
-        include_str!("../src/driver.rs"),
-        include_str!("../src/error.rs"),
-        include_str!("../src/game.rs"),
-        include_str!("../src/rng.rs"),
-        include_str!("../src/snapshot.rs"),
-        include_str!("../src/types.rs"),
-        include_str!("../src/data.rs"),
-        include_str!("../Cargo.toml"),
-    ];
-    for text in sources {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut files = Vec::new();
+    rust_files(&root.join("src"), &mut files);
+    assert!(
+        files.iter().any(|f| f.ends_with("src/lib.rs")),
+        "src/ walk found {files:?}"
+    );
+    files.push(root.join("Cargo.toml"));
+    for file in &files {
+        let text = std::fs::read_to_string(file)
+            .unwrap_or_else(|e| panic!("cannot read {}: {e}", file.display()));
         for name in [
             "rs_dsl",
             "rs_engine",
@@ -139,7 +154,7 @@ fn us202_sources_do_not_use_engine_crates() {
             "rs-engine",
             "rs-bots",
         ] {
-            assert!(!text.contains(name), "source mentions {name}");
+            assert!(!text.contains(name), "{} mentions {name}", file.display());
         }
     }
 }

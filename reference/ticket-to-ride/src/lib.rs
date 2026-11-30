@@ -19,6 +19,12 @@
 //! - [`Action`] reads and writes the JSON of spec section 12.1;
 //! - [`driver`] plays whole games with the drivers of contract 5.2.
 //!
+//! Not implemented: `observation(state, player)` (spec 12.2, contract
+//! 3.10). Its zone and counter instances follow the names of the DSL file,
+//! which the reference must not see, and the differential test compares
+//! the snapshots of contract 3.12 instead. The values it would show are
+//! available through the accessors of [`Game`].
+//!
 //! Deterministic (N-1): no hash maps, no floats, no clock; randomness only
 //! from the explicit seed through the generator of spec section 11
 //! ([`rng`]). No panics in production code (N-8).

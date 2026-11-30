@@ -97,7 +97,6 @@ fn us202_malformed_actions_are_e3012() {
         "not json",
         "[]",
         r#"{"player": 1, "action": "fly", "args": {}}"#,
-        r#"{"player": 0, "action": "pass", "args": {}}"#,
         r#"{"player": "1", "action": "pass", "args": {}}"#,
         r#"{"player": 1, "action": "pass"}"#,
         r#"{"player": 1, "action": "pass", "args": {}, "extra": 1}"#,
@@ -146,11 +145,25 @@ fn us202_apply_errors_leave_the_state_unchanged() {
         .expect_err("illegal");
     assert_eq!(err.kind(), ErrorKind::IllegalAction);
 
-    // Another seat.
+    // Another seat, and seats outside 1..=n: not in the legal actions of
+    // that seat, `E3007` (spec 10.4).
     let legal = *g.legal_actions().first().expect("legal");
-    let other = Action::new(2, legal.kind);
-    let err = g.apply(&other).expect_err("not current");
-    assert_eq!(err.kind(), ErrorKind::NotCurrentPlayer);
+    for seat in [0, 2, 3, u32::MAX] {
+        let other = Action::new(seat, legal.kind);
+        let err = g.apply(&other).expect_err("not current");
+        assert_eq!(err.kind(), ErrorKind::NotCurrentPlayer, "seat {seat}");
+        assert_eq!(err.code(), "E3007", "seat {seat}");
+    }
+    let zero = Action::from_json_str(r#"{"player": 0, "action": "draw_from_deck", "args": {}}"#)
+        .expect("well formed");
+    assert_eq!(g.apply(&zero).map_err(|e| e.code()), Err("E3007"));
+
+    // Out of the type range of `locomotives` (int 0 to 6): `E3012` before
+    // any legality check, also for another seat (spec 10.4, 12.1).
+    for seat in [1, 2] {
+        let seven = claim(seat, "atlanta_miami", Color::Locomotive, 7);
+        assert_eq!(g.apply(&seven).map_err(|e| e.code()), Err("E3012"));
+    }
     assert!(g.legal_actions_for(2).is_empty());
     assert_eq!(g.legal_actions_for(1), g.legal_actions());
 
@@ -167,7 +180,11 @@ fn us202_apply_errors_leave_the_state_unchanged() {
     let any = Action::new(end.current_player(), ActionKind::Pass);
     let err = end.apply(&any).expect_err("game over");
     assert_eq!(err.kind(), ErrorKind::GameOver);
-    assert!(err.to_string().contains("game_over"));
+    assert_eq!(err.code(), "E3008");
+    assert!(err.to_string().contains("E3008"));
+    // The end is checked first, even for a malformed action.
+    let seven = claim(end.current_player(), "atlanta_miami", Color::Locomotive, 7);
+    assert_eq!(end.apply(&seven).map_err(|e| e.code()), Err("E3008"));
 }
 
 // US-202: claim_route payment rules (contract 3.7, conditions 4-6): each

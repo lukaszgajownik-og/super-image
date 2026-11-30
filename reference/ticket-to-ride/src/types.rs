@@ -4,8 +4,8 @@ use std::fmt;
 
 use crate::data::{CITIES, CITY_COUNT, ROUTE_COUNT, ROUTES, TICKET_COUNT, TICKETS};
 
-/// The `color` domain in canonical order (contract 3.1, orchestrator
-/// decision 7): the eight colors alphabetically, then `locomotive`, then
+/// The `color` domain in canonical order (contract 3.1 and point 7 of the
+/// orchestrator's decisions): the eight colors alphabetically, then `locomotive`, then
 /// `gray`. Card faces are the first nine values; route colors are the eight
 /// colors and `gray`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]

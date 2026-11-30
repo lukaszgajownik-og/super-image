@@ -189,13 +189,14 @@ pub fn scratch_workspace(tag: &str, crates: &[String]) -> PathBuf {
             fs::copy(root.join(f), scratch.join(f)).expect("copy root file");
         }
     }
-    for name in crates {
-        let src = root.join("crates").join(name);
-        // Members outside crates/ (reference implementations, US-202) are
-        // copied below with the whole reference/ tree.
-        if src.is_dir() {
-            copy_dir(&src, &scratch.join("crates").join(name));
-        }
+    // Members in reference/ (US-202) are copied below with the whole
+    // reference/ tree; every other name must be a crate in crates/.
+    let reference = reference_members();
+    for name in crates.iter().filter(|n| !reference.contains(*n)) {
+        copy_dir(
+            &root.join("crates").join(name),
+            &scratch.join("crates").join(name),
+        );
     }
     // The root manifest names the members in reference/, so the copy needs
     // them to load.

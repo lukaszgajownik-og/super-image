@@ -187,7 +187,6 @@ impl Action {
             .get("player")
             .and_then(Value::as_u64)
             .and_then(|p| u32::try_from(p).ok())
-            .filter(|p| *p >= 1)
             .ok_or_else(|| malformed(format!("`player` must be a seat number in {value}")))?;
         let name = obj
             .get("action")

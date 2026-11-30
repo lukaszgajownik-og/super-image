@@ -208,7 +208,7 @@ fn us202_n8_hostile_sizes() {
     ));
 }
 
-// US-202 spec 12.1 decision 7: `gray` is in the `face` domain, so it parses
+// US-202 spec 12.1, orchestrator point 7: `gray` is in the `face` domain, so it parses
 // (well formed) and is never legal (E3007), unlike a value outside it.
 #[test]
 fn us202_gray_is_well_formed_but_never_legal() {
@@ -397,7 +397,7 @@ fn us202_extreme_parameters() {
     assert_eq!(
         (d.max_turns, d.cards_per_draw),
         (1000, 2),
-        "defaults (3.8, decision 1)"
+        "defaults (3.8, orchestrator points 1 and 8)"
     );
     assert_eq!(Params::NAMES, ["max_turns", "cards_per_draw"]);
     // Out of range through `set` (D-8 overrides by name).

@@ -14,17 +14,19 @@ use crate::{LONGEST_PATH_BONUS, MARKET_SIZE, MAX_PLAYERS, MIN_PLAYERS, TRAINS_PE
 // Parameters.
 // ---------------------------------------------------------------------------
 
-/// Game parameters (contract 3.8, 3.11 and orchestrator decision 1).
+/// Game parameters (contract 3.8, 3.11 and points 1 and 8 of the
+/// orchestrator's decisions at the end of the contract).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Params {
     /// `max_turns`: `int 1 to 100_000`, default 1000. Counts every turn,
     /// opening turns included (U-7).
     pub max_turns: u32,
     /// `cards_per_draw`: number of train cards a player draws in a drawing
-    /// turn, default 2 (orchestrator decision 1, the M4 variant "draw 3
-    /// cards instead of 2"). A face-up locomotive may only be the first
-    /// card and then ends the turn; every later card follows the rules of
-    /// the second card.
+    /// turn, `int 1 to 5`, default 2 (point 8 of the orchestrator's
+    /// decisions, the M4 variant "draw 3 cards instead of 2"). A face-up
+    /// locomotive may only be the first card and then ends the turn; every
+    /// later card follows the rules of the second card, in the step
+    /// `second_draw`.
     pub cards_per_draw: u32,
 }
 
@@ -927,9 +929,13 @@ impl Game {
     ///
     /// # Errors
     ///
-    /// [`ErrorKind::GameOver`] after the end, [`ErrorKind::NotCurrentPlayer`]
-    /// for another seat, [`ErrorKind::IllegalAction`] for an action that is
-    /// not legal here.
+    /// In the order of spec 10.4: [`ErrorKind::GameOver`] (`E3008`) after
+    /// the end; [`ErrorKind::MalformedAction`] (`E3012`) for an argument
+    /// outside the domain of its type (spec 12.1); then
+    /// [`ErrorKind::NotCurrentPlayer`] (`E3007`) for a seat outside `1..=n`
+    /// or not the current one, and [`ErrorKind::IllegalAction`] (`E3007`)
+    /// for a candidate that is not legal here. Only this candidate is
+    /// checked; the list of legal actions is not built.
     pub fn apply(&self, action: &Action) -> Result<Game, Error> {
         let mut next = self.clone();
         next.apply_in_place(action)?;
@@ -946,6 +952,28 @@ impl Game {
             return Err(Error::new(
                 ErrorKind::GameOver,
                 format!("the game is over; cannot apply {}", action.log_line()),
+            ));
+        }
+        if let ActionKind::ClaimRoute { locomotives, .. } = action.kind
+            && locomotives > MAX_LOCOMOTIVES_PARAM
+        {
+            return Err(Error::new(
+                ErrorKind::MalformedAction,
+                format!(
+                    "argument `locomotives` = {locomotives} of `claim_route` is outside int 0 to {MAX_LOCOMOTIVES_PARAM}: {}",
+                    action.log_line()
+                ),
+            ));
+        }
+        if self.seat_index(action.player).is_none() {
+            return Err(Error::new(
+                ErrorKind::NotCurrentPlayer,
+                format!(
+                    "no seat {} in a game of {} players: {}",
+                    action.player,
+                    self.players_count,
+                    action.log_line()
+                ),
             ));
         }
         if action.player != self.current {
