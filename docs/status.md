@@ -20,10 +20,10 @@ Aktualizuje orkiestrator po każdym merge'u. Statusy: `todo`, `w toku`, `review`
 | US-005 | CLAUDE.md i zasady pracy agentów | M0 Szkielet | zrobione | m0-skeleton | APPROVE, PASS, 0 rund |
 | US-101 | Specyfikacja DSL v0 | M1 DSL i silnik | zrobione | m1-dsl-engine | 1 runda poprawek (1 blocker, 3 major), potwierdzone przez review, testy i UX |
 | US-102 | Parser i AST w JSON | M1 DSL i silnik | zrobione | m1-dsl-engine | 1 runda poprawek (stos na Windows, JSON, trivia, kody); MAX_DEPTH 20 |
-| US-103 | Formatter | M1 DSL i silnik | w toku | us-103 | Implementer |
-| US-104 | Walidacja statyczna i komunikaty błędów | M1 DSL i silnik | w toku | us-104 | Brief UX gotowy, Implementer |
+| US-103 | Formatter | M1 DSL i silnik | zrobione | m1-dsl-engine | 1 runda poprawek (`///` za kodem, `\r`, pusty `require`) |
+| US-104 | Walidacja statyczna i komunikaty błędów | M1 DSL i silnik | w toku | us-104 | Runda poprawek (podpowiedzi poprawek, komunikat dla składni US-207) |
 | US-105 | Parametry nazwane | M1 DSL i silnik | todo | | |
-| US-106 | API maszyny stanów | M1 DSL i silnik | w toku | us-106 | Implementer |
+| US-106 | API maszyny stanów | M1 DSL i silnik | zrobione | m1-dsl-engine | 1 runda poprawek (blocker: stos przy łańcuchu wyzwalaczy; równość stanów; limity) |
 | US-107 | Determinizm i losowość z ziarnem | M1 DSL i silnik | todo | | |
 | US-108 | Serializacja stanu i powtórki | M1 DSL i silnik | todo | | |
 | US-109 | Obserwacje z widocznością | M1 DSL i silnik | todo | | |
@@ -31,7 +31,7 @@ Aktualizuje orkiestrator po każdym merge'u. Statusy: `todo`, `w toku`, `review`
 | US-111 | Błędy zasad bez paniki | M1 DSL i silnik | todo | | |
 | US-112 | Nim i Wojna w DSL | M1 DSL i silnik | todo | | |
 | US-201 | Wsiąść do Pociągu w DSL | M2 Wsiąść do Pociągu | todo | | Wspólny opis zasad gotowy (`docs/games/ticket-to-ride.md`); czeka na US-208 |
-| US-202 | Implementacja referencyjna | M2 Wsiąść do Pociągu | todo | | |
+| US-202 | Implementacja referencyjna | M2 Wsiąść do Pociągu | w toku | us-202 | Runda poprawek (kody E3012/E3007/E3008); różnicowo z Pythonem: 961 527 kroków bez rozbieżności |
 | US-203 | Test różnicowy | M2 Wsiąść do Pociągu | todo | | |
 | US-204 | Powtórki wzorcowe | M2 Wsiąść do Pociągu | todo | | |
 | US-205 | Pomiar wydajności | M2 Wsiąść do Pociągu | todo | | |
