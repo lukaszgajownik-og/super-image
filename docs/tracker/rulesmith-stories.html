@@ -378,7 +378,7 @@ const PHASES = [
 const SIZE_W = { S: 1, M: 3, L: 5 };
 
 // ---- stan realizacji (aktualizuje orkiestrator; źródło: docs/status.md na gałęzi sesji) ----
-const UPDATED = "30 listopada 2026, 21:55";
+const UPDATED = "1 grudnia 2026, 01:30";
 const REPO = "https://github.com/lukaszgajownik-og/super-image";
 const ST = {
   "001": ["done", "APPROVE, PASS, bez poprawek"],
@@ -390,9 +390,11 @@ const ST = {
   "102": ["done", "1 runda poprawek: stos na Windows, AST→JSON, trivia, kody błędów; limit zagnieżdżenia 20, 349 testów"],
   "103": ["done", "1 runda poprawek: `///` za kodem, końcowe `\\r`, pusty `require`; 80 000 plików w testach własnościowych"],
   "106": ["done", "1 runda poprawek: wyzwalacze na jawnym stosie (20 000 w 1 MiB), równość stanów, limity E2048/E2049; 544 testy na M1"],
-  "202": ["wip", "Review APPROVE; test różnicowy z Pythonem: 961 527 kroków bez rozbieżności; drobna runda poprawek (kody błędów)"],
+  "202": ["done", "Implementacja referencyjna z kontraktu, bez wglądu w silnik; różnicowo z Pythonem 961 527 kroków bez rozbieżności"],
   "107": ["wip", "Implementer: hash stanu (64 bity, bez zasad), zakaz HashMap w rdzeniu, krok CI uruchamiający kod w WASM"],
-  "104": ["wip", "Runda poprawek: podpowiedzi poprawek z informacji strukturalnej parsera, komunikat E1042 dla składni US-207, spójność kodów"],
+  "104": ["done", "1 runda poprawek: podpowiedzi z informacji strukturalnej parsera, E1042 dla składni US-207; 16 przykładów z briefu co do znaku"],
+  "109": ["wip", "Implementer (razem z US-110)"],
+  "110": ["wip", "Implementer: indeks wyzwalaczy, bez pełnego klonu stanu przy koszcie, benchmark"],
   "108": ["todo", "Brief UX gotowy"],
   "207": ["done", "1 runda poprawek (2 major review, 1 major UX); szkic zgodny z kontraktem na 14 733 krokach decyzyjnych"]
 };
@@ -401,8 +403,8 @@ const ST_MARK = { done: "✓", wip: "●", review: "◐", blocked: "✕", todo: 
 const stOf = id => (ST[id] ? ST[id][0] : "todo");
 const MILESTONES = [
   { key: "M0", name: "M0 Szkielet", state: "zakończony, kryterium spełnione (CI #6 zielone na 3 systemach)", branch: "m0-skeleton", pr: REPO + "/pull/1", report: REPO + "/blob/m0-skeleton/docs/reports/M0.md" },
-  { key: "M1", name: "M1 DSL i silnik", state: "w toku: specyfikacja, parser, formatter i silnik gotowe; walidator w poprawkach", branch: "m1-dsl-engine" },
-  { key: "M2", name: "M2 Wsiąść do Pociągu", state: "przygotowanie: opis zasad i rozszerzenie specyfikacji DSL gotowe, implementacja rozszerzeń (US-208) po M1", branch: "m1-dsl-engine" }
+  { key: "M1", name: "M1 DSL i silnik", state: "w toku: specyfikacja, parser, formatter, walidator z `check` i silnik gotowe; determinizm, obserwacje i wydajność w budowie", branch: "m1-dsl-engine" },
+  { key: "M2", name: "M2 Wsiąść do Pociągu", state: "przygotowanie: opis zasad, rozszerzenie specyfikacji DSL i implementacja referencyjna gotowe; US-208 po M1", branch: "m1-dsl-engine" }
 ];
 
 // ---- model ----
