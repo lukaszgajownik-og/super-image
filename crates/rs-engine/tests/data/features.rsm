@@ -1,0 +1,290 @@
+dsl 0
+
+/// A test game, not a real one: it uses the v0 constructs the engine runs
+/// that Nim and War do not (triggers, costs, a graph, `roll`, `by_score`),
+/// so that the engine can be compared with the interpreters of tests/spec/.
+game features {
+  title: "Features"
+}
+
+params {
+  /// Cards dealt to each player in setup.
+  param hand_size: int 1 to 5 = 3
+
+  /// Highest card rank.
+  param top_rank: int 2 to 9 = 5
+
+  /// Emptying the red shelf gives a point.
+  param bonus_on: bool = true
+
+  /// Score that wins at once.
+  param target: int 1 to 100 = 12
+}
+
+players {
+  count: 2 to 3
+}
+
+components {
+  /// Card colors and shelf names.
+  enum color { red, green, blue }
+
+  /// Chips pay for gambles.
+  token chip {
+    copies: 2 * count(players) + 1
+    start: bank
+  }
+
+  /// One card per rank and color.
+  card number(rank: int 1 to top_rank, color: color) {
+    copies: 1
+    start: deck
+  }
+
+  /// Points of each player.
+  counter score per player: int -50 to 200 = 0
+
+  /// Coins of each player.
+  counter coins per player: int 0 to 3 = 1
+
+  /// Times the deck was rebuilt.
+  counter reshuffles: int 0 to 1_000 = 0
+
+  /// The last die roll.
+  counter last_roll: int 0 to 6 = 0
+
+  /// Times each hand ran out.
+  counter emptied_hands per player: int 0 to 1_000 = 0
+
+  /// Claims of each road.
+  counter claims per road: int 0 to 3 = 0
+
+  /// Rests taken.
+  counter rounds: int 0 to 1_000 = 0
+}
+
+board {
+  /// Four towns and three roads.
+  graph map {
+    /// Towns.
+    node town { north, south, east, west }
+
+    /// Roads.
+    edge road {
+      north_south: north, south
+      north_east: north, east
+      east_south: east, south
+    }
+  }
+}
+
+zones {
+  /// Face-down cards.
+  zone deck {
+    visibility: hidden
+    ordered: true
+  }
+
+  /// Played cards, face up.
+  zone discard {
+    visibility: public
+    ordered: true
+  }
+
+  /// Cards in hand.
+  zone hand per player {
+    visibility: owner
+    ordered: true
+  }
+
+  /// Chips nobody owns.
+  zone bank { visibility: public }
+
+  /// Chips of each player.
+  zone stash per player { visibility: public }
+
+  /// A face-up shelf per color.
+  zone shelf per color {
+    visibility: public
+    ordered: true
+  }
+}
+
+setup {
+  shuffle deck
+  deal hand_size from deck to hand
+  deal all from bank to stash
+  move 2 from deck to shelf(red)
+  for c in color {
+    move 1 from deck to bottom of shelf(c)
+  }
+}
+
+turn {
+  order: seats
+
+  /// Draw a card, or skip when the deck is empty.
+  step refill { choose: draw, skip }
+
+  /// Do one thing.
+  step main { choose: play, gamble, pick, claim, rest }
+}
+
+actions {
+  /// Draw the top card of the deck.
+  action draw {
+    require { count(deck) > 0 }
+    effect {
+      move 1 from deck to hand(actor)
+    }
+  }
+
+  /// Nothing to draw.
+  action skip {
+    require { count(deck) == 0 }
+    effect {
+      rounds += 0
+    }
+  }
+
+  /// Play the top card of your hand; its color decides the points.
+  action play {
+    require { count(hand(actor)) > 0 }
+    effect {
+      let played = top(hand(actor))
+      let pts = played.rank * 2 - 1
+      if played.color == red {
+        score(actor) += pts
+      } else if played.color == green {
+        score(actor) += pts / 2
+      } else {
+        let neg = -pts
+        score(actor) += neg / 4 + pts mod 3
+      }
+      move 1 from hand(actor) to discard
+    }
+  }
+
+  /// Pay coins and chips, then roll a die for points.
+  action gamble(times: int 1 to 2) {
+    cost {
+      coins(actor) -= times
+      move times from stash(actor) to bank
+    }
+    effect {
+      let die = roll 1 to 6
+      last_roll = die
+      score(actor) += die * times - 3
+    }
+  }
+
+  /// Take a card from a shelf to the bottom of your hand.
+  action pick(from_color: color) {
+    require { count(shelf(from_color)) > 0 }
+    effect {
+      move 1 from shelf(from_color) to bottom of hand(actor)
+      coins(actor) = min(coins(actor) + 1, 3)
+    }
+  }
+
+  /// Claim a road for another player.
+  action claim(r: road, who: player) {
+    require {
+      claims(r) < 3
+      who != actor
+      adjacent(r.a, r.b)
+      seat(who) in 1 to count(players)
+    }
+    effect {
+      claims(r) += 1
+      score(who) += sum(1 for t in neighbors(r.a))
+      score(actor) += max(count(neighbors(r.b)) - 2, 0)
+    }
+  }
+
+  /// Rest; a player with fewer cards than the next one recycles a discard.
+  action rest {
+    effect {
+      rounds += 1
+      if count(discard) > 0 and count(hand(next(actor))) > count(hand(actor)) {
+        move 1 from discard to bottom of deck
+      }
+    }
+  }
+}
+
+triggers {
+  /// An empty deck is rebuilt from the discards.
+  trigger restock {
+    on: emptied(deck)
+    when: count(discard) > 0
+    effect {
+      move all from discard to deck
+      shuffle deck
+      reshuffles += 1
+    }
+  }
+
+  /// A player whose hand runs out draws a card if one is left.
+  trigger refill_hand per player {
+    on: emptied(hand(player))
+    effect {
+      emptied_hands(player) += 1
+      if count(deck) > 0 {
+        move 1 from deck to hand(player)
+      }
+    }
+  }
+
+  /// Emptying the red shelf gives a point.
+  trigger red_gone {
+    on: emptied(shelf(red))
+    when: bonus_on
+    effect {
+      score(actor) += 1
+    }
+  }
+}
+
+end {
+  /// Reaching the goal wins.
+  condition reached_goal per player {
+    when: score(player) >= target
+    outcome: win(player)
+  }
+
+  /// A deep negative score loses.
+  condition sunk per player {
+    when: score(player) < -20
+    outcome: lose(player)
+  }
+
+  /// Long games, or games without cards, are scored.
+  condition long_game {
+    when: turns >= 30 or (count(deck) == 0 and all(count(hand(p)) == 0 for p in players))
+    outcome: by_score
+  }
+}
+
+scoring {
+  final {
+    for p in players {
+      score(p) += count(hand(p)) + count(stash(p)) * 2
+      if any(claims(r) > 1 for r in road) {
+        score(p) += 1
+      }
+    }
+    for i in 1 to 2 {
+      rounds += i
+    }
+  }
+  rank_by: score, coins
+}
+
+invariants {
+  /// Chips are never lost.
+  invariant chips_kept: sum(count(stash(p)) for p in players) + count(bank) == 2 * count(players) + 1
+
+  /// Cards are never lost.
+  invariant cards_kept: count(deck) + count(discard) + sum(count(hand(p)) for p in players) + sum(count(shelf(c)) for c in color) == top_rank * 3
+}
