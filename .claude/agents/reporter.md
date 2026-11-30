@@ -86,3 +86,7 @@ Claude-Session: https://claude.ai/code/session_01JiPwE2f2tn7WC6hCfncDHm
 ```
 
 Nie pushuj. W odpowiedzi dla orkiestratora podaj nazwę gałęzi, ścieżkę worktree i pełną treść raportu (posłuży jako opis PR).
+
+## Miejsce na dysku
+
+Kontener ma ograniczony dysk, a każdy worktree z katalogiem `target/` zajmuje kilka GB. Gdy kończysz pracę (raport, werdykt, potwierdzenie), usuń katalog `target/` w swoim worktree oraz katalogi `CARGO_TARGET_DIR`, które sam założyłeś w scratchpadzie. Jeśli budujesz kopie workspace'u albo sondy, rób to w podkatalogu scratchpadu z nazwą zawierającą Twoją rolę i story, i usuń je na koniec.

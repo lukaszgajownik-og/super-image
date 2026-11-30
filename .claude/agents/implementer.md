@@ -71,3 +71,7 @@ Claude-Session: https://claude.ai/code/session_01JiPwE2f2tn7WC6hCfncDHm
 ## Runda poprawek (jedna)
 
 Gdy orkiestrator przekaże uwagi Reviewera, Testera lub Designera UX, dostajesz je wszystkie naraz i masz jedną rundę poprawek. Popraw je na tej samej gałęzi, nowymi commitami (bez przepisywania historii). Testy Testera muszą przejść. Uruchom bramkę ponownie i oddaj krótki raport: co poprawiono, czego nie i dlaczego. Drugiej rundy nie będzie, więc jeśli z jakąś uwagą się nie zgadzasz, uzasadnij to konkretnie w raporcie. Rozstrzyga orkiestrator.
+
+## Miejsce na dysku
+
+Kontener ma ograniczony dysk, a każdy worktree z katalogiem `target/` zajmuje kilka GB. Gdy kończysz pracę (raport, werdykt, potwierdzenie), usuń katalog `target/` w swoim worktree oraz katalogi `CARGO_TARGET_DIR`, które sam założyłeś w scratchpadzie. Jeśli budujesz kopie workspace'u albo sondy, rób to w podkatalogu scratchpadu z nazwą zawierającą Twoją rolę i story, i usuń je na koniec.
