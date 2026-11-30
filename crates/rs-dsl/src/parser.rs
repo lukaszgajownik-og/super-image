@@ -740,10 +740,15 @@ impl Ctx {
         }
     }
 
+    /// `true` when the item has no trivia at all: no `property_trivia`
+    /// entry would be stored for it.
+    fn is_plain(&self) -> bool {
+        self.trivia.is_empty() && self.end_comments.as_ref().is_none_or(Vec::is_empty)
+    }
+
     /// The entry for `property_trivia`, or `None` when all empty.
     fn property_trivia(self) -> Option<PropertyTrivia> {
-        let empty_end = self.end_comments.as_ref().is_none_or(Vec::is_empty);
-        if self.trivia.is_empty() && empty_end {
+        if self.is_plain() {
             return None;
         }
         Some(PropertyTrivia {
@@ -2161,9 +2166,18 @@ impl Parser {
         let mut cost = None;
         let mut effect = None;
         let mut property_trivia = BTreeMap::new();
-        for (key, prop, ictx) in items {
+        // An empty `require` without trivia leaves no trace in the AST, so
+        // the block after it is the first item (section 13.1).
+        let mut first = false;
+        for (key, prop, mut ictx) in items {
+            if core::mem::take(&mut first) {
+                ictx.trivia.blank_line_before = false;
+            }
             match (key, prop) {
-                (_, Prop::Require(r)) => require = r,
+                (_, Prop::Require(r)) => {
+                    first = r.is_empty() && ictx.is_plain();
+                    require = r;
+                }
                 ("cost", Prop::Stmts(b)) => cost = Some(b),
                 (_, Prop::Stmts(b)) => effect = Some(b),
                 _ => {}

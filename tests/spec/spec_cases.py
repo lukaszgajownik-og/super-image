@@ -116,6 +116,7 @@ CASES = [
     ("expression broken inside parentheses", "3.3", base(when="(turns >= 3\n      and true)"), None, True),
     ("four slashes are a comment", "3.4", swap("game g {", "//// not a doc\ngame g {"), None, True),
     ("comment after code", "3.4", swap("count: 2", "count: 2  // two"), None, True),
+    ("comment ending with a carriage return", "3.1", swap("count: 2", "count: 2  // two\r"), None, True),
     ("annotation above a statement", "3.5", base(stmt='@assume A1 "Why."\n      score(actor) += 1'), None, True),
     ("doc and annotation above a declaration", "3.5", swap("  action act {", '  /// Act.\n  @assume A2 "Why."\n  action act {'), None, True),
     ("trigger per player", "7.10", base(tail="\n".join([""])).replace("\nend {", "\ntriggers {\n  trigger t per player {\n    on: emptied(hand(player))\n    effect {\n      shuffle deck\n    }\n  }\n}\n\nend {"), None, True),
@@ -135,6 +136,9 @@ CASES = [
     ("empty file", "3.2", "", "E1002", None),
     ("dsl without a value", "3.2", swap("dsl 0", "dsl"), "E1002", None),
     ("doc comment before the header", "3.2", "/// doc\n" + base(), "E1031", None),
+    ("doc comment after code", "3.4", swap("count: 2", "count: 2  /// two"), "E1031", None),
+    ("doc comment after a comma in a list", "3.4", swap("enum colour { red, blue }", "enum colour { red, /// x\n    blue }"), "E1031", None),
+    ("doc comment after a closing brace", "3.4", swap("  count: 2\n}", "  count: 2\n}  /// done"), "E1031", None),
     ("invalid UTF-8", "3.1", b"dsl 0\n// \xff\xfe\n", "E1003", None),
     # -- literals (3.8) ------------------------------------------------------
     ("leading zero", "3.8", base(when="turns >= 010"), "E1006", None),

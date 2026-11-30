@@ -214,7 +214,7 @@ impl Code {
             Code::E1028 => "block item out of order (for example `cost` before `require`)",
             Code::E1029 => "malformed `@assume`, or `@assume` not directly above an item",
             Code::E1030 => "unknown annotation",
-            Code::E1031 => "doc comment not followed by a declaration",
+            Code::E1031 => "doc comment not followed by a declaration, or after code",
             Code::E1032 => "block comments are not supported",
             Code::E1033 => "`roll` inside an expression",
             Code::E1034 => "empty parentheses after an action or procedure name, also in `do`",
