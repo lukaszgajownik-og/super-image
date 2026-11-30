@@ -1,0 +1,16 @@
+[package]
+name = "rs-reference-ttr"
+description = "Hand-written reference implementation of Ticket to Ride (USA), the oracle of the differential test (US-202, US-203)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+# Independence from the engine (US-202): no dependency on the DSL, engine
+# or bots crates nor on any other workspace crate, checked by
+# tests/independence.rs. The only rules source is docs/games/ticket-to-ride.md.
+[dependencies]
+serde_json = { workspace = true }
+
+[lints]
+workspace = true

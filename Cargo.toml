@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/*"]
+members = ["crates/*", "reference/ticket-to-ride"]
 
 [workspace.package]
 version = "0.1.0"
@@ -50,7 +50,7 @@ unimplemented = "warn"
 # clippy.toml.
 core = ["rs-dsl", "rs-engine", "rs-bots"]
 # Every other workspace member. Each member must be in exactly one list.
-non-core = ["rs-sim", "rs-fuzz", "rs-goals", "rs-report", "rs-translate", "rs-cli"]
+non-core = ["rs-sim", "rs-fuzz", "rs-goals", "rs-report", "rs-translate", "rs-cli", "rs-reference-ttr"]
 # Non-core crates the core must never reach (N-4). Implied by the rule
 # above, listed so that a violation names the requirement.
 forbidden-for-core = ["rs-cli", "rs-report", "rs-translate", "rs-sim"]
