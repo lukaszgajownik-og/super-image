@@ -159,20 +159,10 @@ fn example(name: &str, rel: &str, content: &[u8], heading: &str) -> Run {
     r
 }
 
-/// The JSON of `--json` with `related: []` taken out of each diagnostic,
-/// for comparison with the brief, which predates `related`.
-fn without_related(line: &str) -> Value {
-    let mut v: Value = serde_json::from_str(line).expect("JSON");
-    if let Some(ds) = v["diagnostics"].as_array_mut() {
-        for d in ds {
-            let related = d
-                .as_object_mut()
-                .and_then(|o| o.remove("related"))
-                .expect("related key");
-            assert_eq!(related, Value::Array(Vec::new()));
-        }
-    }
-    v
+/// The JSON of `--json`, compared with the brief, whose examples include
+/// `related` since the UX update after US-104.
+fn check_json(line: &str) -> Value {
+    serde_json::from_str(line).expect("JSON")
 }
 
 // US-104 D-6 T-4: example 1, Nim passes with its one warning, exit code 0.
@@ -387,7 +377,7 @@ fn us104_json_examples() {
     );
     let want_line = want.lines().next().expect("line");
     assert_eq!(
-        without_related(&r.stdout),
+        check_json(&r.stdout),
         serde_json::from_str::<Value>(want_line).expect("brief JSON")
     );
     assert_eq!((r.code, r.stderr.as_str()), (0, ""));
@@ -404,7 +394,7 @@ fn us104_json_examples() {
     );
     let want_line = want.lines().next().expect("line");
     assert_eq!(
-        without_related(&r.stdout),
+        check_json(&r.stdout),
         serde_json::from_str::<Value>(want_line).expect("brief JSON")
     );
     assert_eq!(r.code, 3);
@@ -420,7 +410,7 @@ fn us104_json_examples() {
         "rulesmith check --json games/war/war.rsm",
     );
     let expected: Value = serde_json::from_str(want.lines().next().expect("line")).expect("JSON");
-    assert_eq!(without_related(&r.stdout), expected);
+    assert_eq!(check_json(&r.stdout), expected);
 
     let r = run_in(&dir, &["check", "--json", "games/nim/nimm.rsm"]);
     let want = output(
@@ -428,7 +418,7 @@ fn us104_json_examples() {
         "rulesmith check --json games/nim/nimm.rsm",
     );
     assert_eq!(
-        without_related(&r.stdout),
+        check_json(&r.stdout),
         serde_json::from_str::<Value>(want.lines().next().expect("line")).expect("brief JSON")
     );
     assert_eq!(r.code, 5);
