@@ -218,7 +218,7 @@ User stories do etapów i kamieni milowych z [roadmap.md](roadmap.md). Kolejnoś
 
 ### US-201 Zasady Wsiąść do Pociągu w DSL · L
 
-**Zależy od:** US-112, US-105. **Odblokowuje:** US-203, US-204, US-205, US-206.
+**Zależy od:** US-112, US-105, US-208. **Odblokowuje:** US-203, US-204, US-205, US-206.
 
 **Jako** projektant **chcę** pełne zasady Wsiąść do Pociągu w DSL, **aby** sprawdzać narzędzie na prawdziwej grze.
 
@@ -267,6 +267,28 @@ User stories do etapów i kamieni milowych z [roadmap.md](roadmap.md). Kolejnoś
 - Benchmark mierzy partie na sekundę na rdzeń dla Wsiąść do Pociągu i zapisuje wynik w repo.
 - Cel startowy: co najmniej 1 000 partii na sekundę na rdzeń. Wynik poniżej celu otwiera zadanie optymalizacji, nie blokuje M2.
 - Wymagania: N-2.
+
+### US-207 Rozszerzenie specyfikacji DSL dla Wsiąść do Pociągu · M
+
+**Zależy od:** US-101. **Odblokowuje:** US-208.
+
+**Jako** projektant **chcę**, żeby DSL wyrażał zasady Wsiąść do Pociągu bez obejść, **aby** pierwsza prawdziwa gra dała się zapisać tak czytelnie jak Nim i Wojna.
+
+- Specyfikacja `docs/dsl-spec.md` dostaje konstrukcje wymienione jako blokujące w części 4 `docs/games/ticket-to-ride.md`: przebieg tury zależny od wykonanej akcji (kroki warunkowe), wzorce komponentów (zapłata kartami jednej barwy, branie po twarzy, liczenie kart danej twarzy), dostęp do i-tego komponentu strefy, karty z danymi (bilety), funkcja `connected` i `longest_trail` (wbudowana albo z rejestru funkcji, decyzja 3).
+- Uciążliwe obejścia z części 4 mają rozwiązanie albo jawną decyzję „zostaje obejście”: nazwane bloki instrukcji, atrybuty tras (tabela krawędzi), predykat legalności dla `pass`, kolizje nazw predeklarowanych.
+- Semantyka nowych konstrukcji jest jednoznaczna w sensie §16 (kolejność, identyfikatory, RNG), a wektory z §11.5 i zachowanie Nim i Wojny się nie zmieniają.
+- Narzędzia w `tests/spec/` obejmują nowe konstrukcje (gramatyka, przykłady, kody błędów).
+- Wymagania: D-1, D-11, D-3, N-1.
+
+### US-208 Implementacja rozszerzeń DSL · L
+
+**Zależy od:** US-207, US-104, US-106. **Odblokowuje:** US-201.
+
+**Jako** projektant **chcę**, żeby parser, walidator i silnik obsługiwały rozszerzenia z US-207, **aby** US-201 mogła zapisać i uruchomić Wsiąść do Pociągu.
+
+- Parser, schemat AST, formatter, walidator i silnik obsługują wszystkie konstrukcje z US-207, z testami i kodami błędów.
+- Nim i Wojna dają te same wyniki i hashe co przed rozszerzeniem (powtórki wzorcowe z M1).
+- Wymagania: D-1, D-5, D-6, E-1, E-7, N-1.
 
 ### US-206 Prywatność korpusu · S
 

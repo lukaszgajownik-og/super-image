@@ -217,7 +217,7 @@ impl Code {
             Code::E1031 => "doc comment not followed by a declaration",
             Code::E1032 => "block comments are not supported",
             Code::E1033 => "`roll` inside an expression",
-            Code::E1034 => "empty parentheses after an action name",
+            Code::E1034 => "empty parentheses after an action or procedure name, also in `do`",
             Code::E1035 => "more than one item on a line, or code after `dsl 0`",
             Code::E1036 => "text in an expression",
             Code::E1037 => "name longer than 64 characters",

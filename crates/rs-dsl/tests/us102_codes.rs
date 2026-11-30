@@ -281,14 +281,43 @@ fn spec_table() -> Vec<(String, String)> {
         .collect()
 }
 
+/// Parser codes of section 15.1 for the constructs of US-207, which rs-dsl
+/// reads (and reports) from US-208 on.
+const US208_CODES: [&str; 3] = ["E1039", "E1040", "E1041"];
+
 // US-102 D-7: the codes of the crate are exactly the codes of section 15.1,
-// with the same meanings, so a new code reaches the spec in the same branch.
+// with the same meanings, so a new code reaches the spec in the same branch;
+// only the codes of US-208 are not in the crate yet.
 #[test]
 fn codes_are_the_table_of_section_15_1() {
-    let table = spec_table();
+    let mut table = spec_table();
+    for code in US208_CODES {
+        assert!(table.iter().any(|(c, _)| c == code), "{code} not in 15.1");
+    }
+    table.retain(|(c, _)| !US208_CODES.contains(&c.as_str()));
     let mine: Vec<(String, String)> = Code::ALL
         .iter()
         .map(|c| (c.as_str().to_owned(), c.meaning().to_owned()))
         .collect();
     assert_eq!(mine, table);
+}
+
+// US-102 D-5: every keyword of section 3.7 is reserved (E1018 as a name),
+// including the five that US-207 added for constructs of US-208.
+#[test]
+fn every_keyword_of_section_3_7_is_reserved() {
+    let spec = common::read("docs/dsl-spec.md");
+    let start = spec.find("**Keywords** are reserved").expect("section 3.7");
+    let block = spec[start..]
+        .split("```text\n")
+        .nth(1)
+        .and_then(|b| b.split("```").next())
+        .expect("the keyword block");
+    let words: Vec<&str> = block.split_whitespace().collect();
+    assert!(words.len() >= 64, "{words:?}");
+    for word in words {
+        let src = format!("dsl 0\n\nzones {{\n  zone {word} {{ visibility: public }}\n}}\n");
+        let d = rs_dsl::parse(&src).unwrap_err();
+        assert_eq!(d.code, Code::E1018, "`{word}`: {d}");
+    }
 }

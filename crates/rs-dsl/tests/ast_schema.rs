@@ -27,7 +27,9 @@ fn valid_sources() -> Vec<(String, String)> {
     let corpus: Value = serde_json::from_str(CORPUS).expect("corpus");
     for part in ["cases", "fragments"] {
         for e in corpus[part].as_array().expect(part) {
-            if let (Some(src), true) = (e["source"].as_str(), e["code"].is_null()) {
+            // Inputs with US-207 syntax parse from US-208 on (spec_corpus.rs).
+            let us207 = e["us207"].as_array().is_some_and(|a| !a.is_empty());
+            if let (Some(src), true, false) = (e["source"].as_str(), e["code"].is_null(), us207) {
                 let label = e.get("name").unwrap_or(&e["line"]);
                 out.push((format!("{part} {label}"), src.to_owned()));
             }

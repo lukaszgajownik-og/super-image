@@ -47,7 +47,9 @@ fn spec_json(heading: &str) -> Value {
 fn nim_take_is_the_example_of_section_13_3() {
     let nim = common::ast_json(&parse(&common::read("games/nim/nim.rsm")));
     let take = common::comparable(&nim["actions"][0]);
-    assert_eq!(take, spec_json("### 13.3"));
+    // The example also shows the empty fields of section 13.4 (US-207),
+    // which rs-dsl has from US-208 on; `comparable` leaves them out.
+    assert_eq!(take, common::comparable(&spec_json("### 13.3")));
 }
 
 // US-102 D-5: the root of section 13.2: its keys, and the values it shows
@@ -61,7 +63,11 @@ fn nim_root_is_the_example_of_section_13_2() {
         k.sort();
         k
     };
-    assert_eq!(keys(&nim), keys(&spec));
+    // The root of section 13.4 adds `procedures` (US-207, US-208).
+    let mut spec_keys = keys(&spec);
+    spec_keys.retain(|k| k != "procedures");
+    assert_eq!(keys(&nim), spec_keys);
+    assert_eq!(spec["procedures"], json!([]));
     for k in [
         "dsl",
         "players",

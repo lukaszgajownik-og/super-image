@@ -56,13 +56,40 @@ const STRIPPED: [&str; 11] = [
     "header_trailing_comment",
 ];
 
+/// Fields that section 13.4 (US-207) adds to nodes of US-101. For a file
+/// without the new constructs each has its empty value (`null`, `false`,
+/// `[]`), and rs-dsl has them only from US-208 on, so an empty one is left
+/// out of the comparison; a non-empty one is not.
+const US207_FIELDS: [&str; 10] = [
+    "pattern",
+    "when",
+    "repeat",
+    "otherwise",
+    "args",
+    "filter",
+    "faces",
+    "procedures",
+    "values",
+    "fields",
+];
+
+fn is_empty_value(v: &Value) -> bool {
+    match v {
+        Value::Null | Value::Bool(false) => true,
+        Value::Array(a) => a.is_empty(),
+        _ => false,
+    }
+}
+
 /// The AST without trivia and spans: what tests/spec/rsm_parser.py builds
-/// (it does not track `//` comments, blank lines or positions).
+/// (it does not track `//` comments, blank lines or positions), without the
+/// empty fields of section 13.4.
 pub fn comparable(v: &Value) -> Value {
     match v {
         Value::Object(map) => Value::Object(
             map.iter()
                 .filter(|(k, _)| !STRIPPED.contains(&k.as_str()))
+                .filter(|(k, x)| !(US207_FIELDS.contains(&k.as_str()) && is_empty_value(x)))
                 .map(|(k, x)| (k.clone(), comparable(x)))
                 .collect(),
         ),

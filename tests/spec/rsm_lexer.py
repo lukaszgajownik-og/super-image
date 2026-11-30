@@ -2,6 +2,8 @@
 # docs/dsl-spec.md section 3 (files, header, newlines, comments, doc
 # comments, annotations, identifiers, keywords, literals, punctuation) and the
 # token classes of section 4.1. Standard library only; run with `python3 -I`.
+# US-207 D-1 D-11: keywords, predeclared names, contextual values and
+# property keys of the Ticket to Ride extensions.
 
 import re
 
@@ -10,27 +12,35 @@ import re
 KEYWORDS = frozenset(
     """
     dsl game params players components board zones setup turn actions
-    triggers end scoring invariants goals
-    param enum token card counter graph node edge grid cell zone step action
-    trigger condition invariant goal per
+    procedures triggers end scoring invariants goals
+    param enum table token card faces counter graph node edge grid cell zone step action
+    procedure trigger condition invariant goal per
     require cost effect final
-    move deal shuffle let roll if else for in from to bottom of all
+    move deal shuffle let roll if else for in from to bottom of all do
     and or not mod true false int bool
     """.split()
 )
 
 PREDECLARED = frozenset(
     """
-    player actor turns seats
-    public owner hidden
-    count top next seat min max any sum neighbors adjacent
-    win lose draw by_score emptied
+    player actor turns
+    count top at next seat min max any sum
+    neighbors adjacent parallel connected longest_trail
     """.split()
 )
 
+# Section 3.7 (US-207): identifiers with a meaning only as the value of one
+# property. Not reserved and not predeclared.
+CONTEXTUAL_VALUES = {
+    "order": frozenset(["seats"]),
+    "visibility": frozenset(["public", "owner", "hidden"]),
+    "outcome": frozenset(["win", "lose", "draw", "by_score"]),
+    "on": frozenset(["emptied", "turn_end"]),
+}
+
 PROPERTY_KEYS = frozenset(
-    "title count copies start visibility ordered order choose on when "
-    "outcome rank_by width height".split()
+    "title count copies start visibility ordered order when repeat choose "
+    "otherwise on outcome rank_by width height".split()
 )
 
 # Section 3.9, longest match first.
@@ -263,8 +273,7 @@ def lex(data):
                 if word[0] == "_" or any(ch.isupper() for ch in word):
                     raise DslError("E1009", "uppercase letter or leading `_` in a name", number, col)
                 if len(word) > MAX_IDENT:
-                    # The spec gives no code for this limit (section 3.6).
-                    raise DslError("E1010", "name longer than 64 characters", number, col)
+                    raise DslError("E1037", "name longer than 64 characters", number, col)
                 kind = "KW" if word in KEYWORDS else "IDENT"
                 tokens.append(Token(kind, word, word, number, col))
                 i = j

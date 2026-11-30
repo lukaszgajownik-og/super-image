@@ -16,8 +16,10 @@ pub(crate) const MAX_NAME: usize = 64;
 /// Largest integer literal, 2^53 - 1 (section 3.8).
 pub(crate) const MAX_LITERAL: u64 = 9_007_199_254_740_991;
 
-/// Keywords of section 3.7, reserved by the grammar.
-pub(crate) const KEYWORDS: [&str; 59] = [
+/// Keywords of section 3.7, reserved by the grammar. `procedures`, `table`,
+/// `faces`, `procedure` and `do` are reserved for the constructs of US-207,
+/// which the parser reads from US-208 on.
+pub(crate) const KEYWORDS: [&str; 64] = [
     "dsl",
     "game",
     "params",
@@ -28,6 +30,7 @@ pub(crate) const KEYWORDS: [&str; 59] = [
     "setup",
     "turn",
     "actions",
+    "procedures",
     "triggers",
     "end",
     "scoring",
@@ -35,8 +38,10 @@ pub(crate) const KEYWORDS: [&str; 59] = [
     "goals",
     "param",
     "enum",
+    "table",
     "token",
     "card",
+    "faces",
     "counter",
     "graph",
     "node",
@@ -46,6 +51,7 @@ pub(crate) const KEYWORDS: [&str; 59] = [
     "zone",
     "step",
     "action",
+    "procedure",
     "trigger",
     "condition",
     "invariant",
@@ -69,6 +75,7 @@ pub(crate) const KEYWORDS: [&str; 59] = [
     "bottom",
     "of",
     "all",
+    "do",
     "and",
     "or",
     "not",

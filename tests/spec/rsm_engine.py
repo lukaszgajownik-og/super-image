@@ -3,7 +3,8 @@
 # docs/dsl-spec.md sections 6.4, 7, 8, 9, 10, 11 and 12. It exists to check
 # that the spec is executable and that its examples and vectors agree; it is
 # not the engine (US-106). Triggers, boards and `final` are not supported
-# and raise NotImplementedError. Standard library only.
+# and raise NotImplementedError, and so do the extensions of US-207.
+# Standard library only.
 
 import copy
 
@@ -64,6 +65,27 @@ class Rules:
         self.ast = ast
         if ast["triggers"] or ast["board"] or (ast["scoring"] and ast["scoring"]["final"]):
             raise NotImplementedError("triggers, boards and final are outside this mini engine")
+        # US-207: the extensions are specified, not run here (US-208 runs them).
+        if ast["procedures"] or any(c["node"] == "table" or c.get("faces") is not None for c in ast["components"]):
+            raise NotImplementedError("procedures, tables and faces are outside this mini engine")
+        if any(s["when"] is not None or s["repeat"] or s["otherwise"] is not None for s in ast["turn"]["steps"]):
+            raise NotImplementedError("step guards and `otherwise` are outside this mini engine")
+        found = []
+
+        def walk(x):
+            if isinstance(x, dict):
+                if x.get("node") in ("move_one", "do") or (x.get("node") == "move" and x.get("pattern")) \
+                        or (x.get("node") == "comprehension" and (x.get("args") or x.get("filter"))):
+                    found.append(x["node"])
+                for v in x.values():
+                    walk(v)
+            elif isinstance(x, list):
+                for v in x:
+                    walk(v)
+
+        walk(ast)
+        if found:
+            raise NotImplementedError("%s are outside this mini engine" % sorted(set(found)))
         self.params = {p["name"]: p for p in ast["params"]}
         self.enums = {}
         self.kinds = []

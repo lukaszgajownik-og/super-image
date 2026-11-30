@@ -9,9 +9,11 @@
 #   diagnostic code the prose of docs/dsl-spec.md gives for it, or null);
 # - `fragments`: every DSL code block of docs/dsl-spec.md, wrapped into a file
 #   the way check_spec.py does it;
-# - `python_ast`: for every valid input, and for the two examples, the AST of
+# - `python_ast`: for every valid input, and for the examples, the AST of
 #   the independent Python parser (tests/spec/rsm_parser.py) with trivia and
-#   spans removed by its own strip_trivia().
+#   spans removed by its own strip_trivia();
+# - `us207`: the constructs of US-207 (sections 13.4, 18.1) that the
+#   reference parse entered, for every input; rs-dsl reads them from US-208.
 #
 # The Rust tests read the committed copy, so they run without Python; a test
 # with Python checks that the copy is up to date. Standard library only.
@@ -28,11 +30,22 @@ sys.dont_write_bytecode = True  # leave no __pycache__ in the checkout
 
 import check_spec  # noqa: E402
 import spec_cases  # noqa: E402
-from rsm_parser import parse, strip_trivia  # noqa: E402
+from rsm_lexer import DslError  # noqa: E402
+from rsm_parser import parse_with_us207, strip_trivia  # noqa: E402
 
 
-def stripped(data):
-    return strip_trivia(parse(data))
+def judged(data):
+    """(stripped AST or None, US-207 constructs the reference parse entered).
+
+    A non-empty list marks syntax of US-207 (sections 13.4 and 18.1), which
+    rs-dsl reads only from US-208 on."""
+    try:
+        ast, used = parse_with_us207(data)
+    except DslError as e:  # the lexer rejects it
+        return None, []
+    if isinstance(ast, DslError):
+        return None, sorted(set(used))
+    return strip_trivia(ast), sorted(set(used))
 
 
 def cases():
@@ -45,7 +58,9 @@ def cases():
         else:
             entry["source"] = source
             entry["source_hex"] = None
-        entry["python_ast"] = stripped(source) if code is None else None
+        ast, used = judged(source)
+        entry["python_ast"] = ast if code is None else None
+        entry["us207"] = used
         out.append(entry)
     return out
 
@@ -70,23 +85,27 @@ def fragments():
             text = check_spec.assemble_cheat_sheet(body)[0]
         else:
             text = check_spec.wrap(kind, body)
+        ast, used = judged(text)
         out.append(
             {
                 "line": line,
                 "heading": heading.strip("# "),
                 "kind": kind,
                 "source": text,
-                "python_ast": stripped(text),
+                "python_ast": ast,
+                "us207": used,
             }
         )
     return out
 
 
 def examples():
-    return [
-        {"path": "games/nim/nim.rsm", "python_ast": stripped(check_spec.NIM)},
-        {"path": "games/war/war.rsm", "python_ast": stripped(check_spec.WAR)},
-    ]
+    out = []
+    for path in ("games/nim/nim.rsm", "games/war/war.rsm", "games/rail-sketch/rail_sketch.rsm"):
+        with open(os.path.join(ROOT, *path.split("/")), "rb") as f:
+            ast, used = judged(f.read())
+        out.append({"path": path, "python_ast": ast, "us207": used})
+    return out
 
 
 def main():

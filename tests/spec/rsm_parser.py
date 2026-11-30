@@ -7,6 +7,10 @@
 # the first-error rulings US-102 settled in sections 3.3, 3.5 and 13. Restrictions that the
 # EBNF does not express (E1016, E1017, E1022 - E1028, E1031, E1034) are
 # implemented here. Standard library only; run with `python3 -I`.
+# US-207 D-1 D-11: also the extensions for Ticket to Ride (tables, `faces`,
+# edge fields, step guards, `otherwise`, procedures and `do`, patterns,
+# `move x to z`, filters and graph functions) with the AST of section 13.4,
+# and E1039 - E1041.
 
 from rsm_lexer import DslError, lex
 
@@ -17,8 +21,10 @@ PROPERTY_TRIVIA_OWNERS = {
 
 SECTIONS = [
     "game", "params", "players", "components", "board", "zones", "setup",
-    "turn", "actions", "triggers", "end", "scoring", "invariants", "goals",
+    "turn", "actions", "procedures", "triggers", "end", "scoring", "invariants", "goals",
 ]
+
+LOOP_WORDS = ("while", "loop", "break", "continue")
 
 CMP_OPS = ("==", "!=", "<", "<=", ">", ">=")
 
@@ -29,12 +35,12 @@ BLOCK_RULES = {
     "game": (["title"], ["title"], []),
     "players": (["count"], ["count"], []),
     "token": (["copies", "start"], ["start"], []),
-    "card": (["copies", "start"], ["start"], []),
+    "card": (["copies", "start", "faces"], ["start"], []),
     "graph": (["node", "edge"], ["node"], ["node", "edge"]),
     "grid": (["cell", "width", "height"], ["cell", "width", "height"], []),
     "zone": (["visibility", "ordered"], ["visibility"], []),
     "turn": (["order", "step"], ["order", "step"], ["step"]),
-    "step": (["choose"], ["choose"], []),
+    "step": (["when", "repeat", "choose", "otherwise"], ["choose"], []),
     "action": (["require", "cost", "effect"], [], []),
     "trigger": (["on", "when", "effect"], ["on", "effect"], []),
     "condition": (["when", "outcome"], ["when", "outcome"], []),
@@ -52,6 +58,10 @@ class Parser:
         self.i = 0
         self.in_goals = False
         self.lost_trivia = []
+        # US-207 constructs this parse entered (section 13.4, 18.1), in
+        # order, whether the file then parses or not. Lets the corpus of
+        # rs-dsl tell US-207 syntax (US-208) from the syntax of US-101.
+        self.us207 = []
         self.last_pt = None
         self.cur_keys = ()
 
@@ -128,7 +138,7 @@ class Parser:
             "dsl": version, "header_comments": [], "header_trailing_comment": None,
             "section_trivia": {}, "game": None, "params": [],
             "players": None, "components": [], "board": [], "zones": [],
-            "setup": [], "turn": None, "actions": [], "triggers": [],
+            "setup": [], "turn": None, "actions": [], "procedures": [], "triggers": [],
             "end": [], "scoring": None, "invariants": [], "goals": [],
             "end_comments": [],
         }
@@ -276,7 +286,7 @@ class Parser:
                 elif kind is not None and key not in decls and assume:
                     # Section 13.1: trivia of a property or sub-block go to
                     # the `property_trivia` map of the block's owner.
-                    pt[key] = trivia(assume, end=key in ("require", "cost", "effect", "final"))
+                    pt[key] = trivia(assume, end=key in ("require", "cost", "effect", "final", "faces"))
                 elif assume:
                     # Should not happen: every item has a place for trivia.
                     self.lost_trivia.append((key, start.line, assume))
@@ -334,7 +344,7 @@ class Parser:
             props = self.block(self.players_item, "players")
             root["players"] = dict(props[0][1], property_trivia=self.last_pt)
         elif name == "components":
-            root["components"] = self.decl_block(["enum", "token", "card", "counter"], self.component_decl)
+            root["components"] = self.decl_block(["enum", "table", "token", "card", "counter"], self.component_decl)
         elif name == "board":
             root["board"] = self.decl_block(["graph", "grid"], self.board_decl)
         elif name == "zones":
@@ -350,6 +360,9 @@ class Parser:
             }
         elif name == "actions":
             root["actions"] = self.decl_block(["action"], self.action_decl)
+        elif name == "procedures":
+            self.us207.append("procedures")
+            root["procedures"] = self.decl_block(["procedure"], self.procedure_decl)
         elif name == "triggers":
             root["triggers"] = self.decl_block(["trigger"], self.trigger_decl)
         elif name == "end":
@@ -474,6 +487,14 @@ class Parser:
         return out
 
     def component_item(self, doc, assume):
+        if self.at_kw("faces"):
+            self.us207.append("faces")
+            self.advance()
+
+            def face_row(doc, assume):
+                return "face", {"node": "face", "values": self.expr_list()}
+
+            return "faces", [n for _, n, _ in self.block(face_row)]
         key = self.prop_key()
         if key == "copies":
             return key, self.expr()
@@ -481,11 +502,43 @@ class Parser:
             return key, self.zone_ref()
         return key, None
 
+    def expr_list(self):
+        out = [self.expr()]
+        while self.at_p(","):
+            self.advance()
+            out.append(self.expr())
+        return out
+
+    def table_key(self):
+        if self.at_p("-") or self.at("INT"):
+            return self.signed_int()
+        if self.at_kw("true", "false"):
+            return {"node": "bool", "value": self.advance().text == "true"}
+        return {"node": "name", "name": self.ident("a key")}
+
     def component_decl(self):
         kw = self.advance().text
         name = self.ident()
         if kw == "enum":
             return {"node": "enum", "name": name, "values": self.name_list()}
+        if kw == "table":
+            self.us207.append("table")
+            params = self.fields()
+            if params is None:
+                raise self.unexpected("a parameter")
+            self.expect_p(":")
+            typ = self.type_()
+
+            def row(doc, assume):
+                keys = [self.table_key()]
+                while self.at_p(","):
+                    self.advance()
+                    keys.append(self.table_key())
+                self.expect_p(":")
+                return "row", {"node": "row", "keys": keys, "value": self.expr()}
+
+            rows = [n for _, n, _ in self.block(row)]
+            return {"node": "table", "name": name, "params": params, "type": typ, "rows": rows}
         if kw == "token":
             items = dict((k, n) for k, n, _ in self.block(self.component_item, "token"))
             return {"node": "token", "name": name, "copies": items.get("copies"), "start": items["start"]}
@@ -494,7 +547,8 @@ class Parser:
             if fields is None:
                 raise self.unexpected("a field")
             items = dict((k, n) for k, n, _ in self.block(self.component_item, "card"))
-            return {"node": "card", "name": name, "fields": fields, "copies": items.get("copies"), "start": items["start"]}
+            return {"node": "card", "name": name, "fields": fields, "copies": items.get("copies"),
+                    "start": items["start"], "faces": items.get("faces")}
         # counter
         per = None
         if self.at_kw("per"):
@@ -531,6 +585,12 @@ class Parser:
         if self.at_kw("edge"):
             self.advance()
             name = self.ident()
+            fields = []
+            if self.at_p("("):
+                self.us207.append("edge fields")
+                fields = self.fields()
+                if fields is None:
+                    raise self.unexpected("a field")
 
             def edge_item(doc, assume):
                 ename = self.ident()
@@ -538,10 +598,15 @@ class Parser:
                 a = self.ident()
                 self.expect_p(",")
                 b = self.ident()
-                return "edge_item", {"node": "edge", "name": ename, "a": a, "b": b}
+                values = []
+                while self.at_p(","):
+                    self.us207.append("edge values")
+                    self.advance()
+                    values.append(self.expr())
+                return "edge_item", {"node": "edge", "name": ename, "a": a, "b": b, "values": values}
 
             edges = [n for _, n, _ in self.block(edge_item, None, decls=("edge_item",))]
-            return "edge", {"node": "edge_type", "name": name, "edges": edges}
+            return "edge", {"node": "edge_type", "name": name, "fields": fields, "edges": edges}
         return self.prop_key(), None
 
     def grid_item(self, doc, assume):
@@ -581,6 +646,17 @@ class Parser:
 
             def item(doc, assume):
                 key = self.prop_key()
+                if key == "when":
+                    self.us207.append("step when")
+                    return key, self.expr()
+                if key == "repeat":
+                    self.us207.append("step repeat")
+                    if not self.at_kw("true", "false"):
+                        raise self.unexpected("`true` or `false`")
+                    return key, self.advance().text == "true"
+                if key == "otherwise":
+                    self.us207.append("step otherwise")
+                    return key, self.ident("an action")
                 if key != "choose":
                     return key, None
                 names = [self.ident()]
@@ -590,7 +666,8 @@ class Parser:
                 return key, names
 
             d = dict((k, n) for k, n, _ in self.block(item, "step"))
-            return "step", {"node": "step", "name": name, "choose": d["choose"]}
+            return "step", {"node": "step", "name": name, "when": d.get("when"), "repeat": d.get("repeat", False),
+                            "choose": d["choose"], "otherwise": d.get("otherwise")}
         key = self.prop_key()
         if key == "order":
             return key, self.ident()
@@ -624,6 +701,16 @@ class Parser:
             "require": d.get("require", []), "cost": d.get("cost"), "effect": d.get("effect"),
         }
 
+    def procedure_decl(self):
+        self.expect_kw("procedure")
+        name = self.ident()
+        params = []
+        if self.at_p("("):
+            if self.peek().kind == "PUNCT" and self.peek().text == ")":
+                raise err("E1034", "empty parentheses after a procedure name", self.tok)
+            params = self.fields()
+        return {"node": "procedure", "name": name, "params": params, "body": self.stmt_block()}
+
     def trigger_decl(self):
         self.expect_kw("trigger")
         name = self.ident()
@@ -639,9 +726,13 @@ class Parser:
             key = self.prop_key()
             if key == "on":
                 event = self.ident("an event")
-                self.expect_p("(")
-                zone = self.zone_ref()
-                self.expect_p(")")
+                zone = None
+                if self.at_p("("):
+                    self.advance()
+                    zone = self.zone_ref()
+                    self.expect_p(")")
+                else:
+                    self.us207.append("event without a zone")
                 return key, {"event": event, "zone": zone}
             if key == "when":
                 return key, self.expr()
@@ -769,6 +860,13 @@ class Parser:
             return "all"
         return self.arith()
 
+    def bottom_of(self):
+        if self.at_kw("bottom"):
+            self.advance()
+            self.expect_kw("of")
+            return True
+        return False
+
     def statement(self):
         t = self.tok
         if t.kind == "KW":
@@ -776,16 +874,46 @@ class Parser:
             if w == "move":
                 self.advance()
                 amount = self.amount()
+                if amount != "all" and self.at_kw("to"):
+                    # Section 9.8: `move x to [bottom of] z`.
+                    self.us207.append("move_one")
+                    self.advance()
+                    bottom = self.bottom_of()
+                    return {"node": "move_one", "component": amount, "to": self.zone_ref(), "bottom": bottom}
+                pattern = None
+                if self.at("IDENT"):
+                    # Section 8.6: `move N p from A to B`.
+                    self.us207.append("move pattern")
+                    pname = self.advance().text
+                    pattern = self.call_rest(pname) if self.at_p("(") else {"node": "name", "name": pname}
+                    if pattern["node"] == "comprehension":
+                        raise self.unexpected("`from`")
                 self.expect_kw("from")
                 src = self.zone_ref()
+                if self.at("IDENT"):
+                    self.us207.append("move pattern")
+                    raise err("E1039", "component pattern after the source zone", self.tok)
                 self.expect_kw("to")
-                bottom = False
-                if self.at_kw("bottom"):
-                    self.advance()
-                    self.expect_kw("of")
-                    bottom = True
+                bottom = self.bottom_of()
                 dst = self.zone_ref()
-                return {"node": "move", "amount": amount, "from": src, "to": dst, "bottom": bottom}
+                return {"node": "move", "amount": amount, "pattern": pattern, "from": src, "to": dst, "bottom": bottom}
+            if w == "do":
+                self.us207.append("do")
+                self.advance()
+                name = self.ident("a procedure")
+                args = []
+                if self.at_p("("):
+                    if self.peek().kind == "PUNCT" and self.peek().text == ")":
+                        raise err("E1034", "empty parentheses after a procedure name", self.tok)
+                    self.advance()
+                    args = [self.expr()]
+                    while self.at_p(","):
+                        self.advance()
+                        if self.at_p(")"):
+                            break
+                        args.append(self.expr())
+                    self.expect_p(")")
+                return {"node": "do", "procedure": name, "args": args}
             if w == "deal":
                 self.advance()
                 amount = self.amount()
@@ -844,12 +972,29 @@ class Parser:
                 raise err("E1015", "write `else if`", t)
             name = self.advance().text
             key = None
+            args = 0
             if self.at_p("("):
                 self.advance()
-                key = self.expr()
+                while not self.at_p(")"):
+                    item = self.expr()
+                    key = item if args == 0 else key
+                    args += 1
+                    if not self.at_p(","):
+                        break
+                    self.advance()
                 self.expect_p(")")
             if not self.at_p("=", "+=", "-="):
+                if name in LOOP_WORDS:
+                    self.us207.append("loop word")
+                    raise err("E1041", "`%s` does not exist: loops run over finite sets" % name, t)
+                if self.at("NL") or self.at("EOF") or self.at_p("}"):
+                    self.us207.append("bare statement")
+                    raise err("E1040", "a statement that is only a name or a call", t)
                 raise self.unexpected("`=`, `+=` or `-=`")
+            if args > 1:
+                raise err("E1010", "unexpected token (expected one key, found %d)" % args, t)
+            if args == 0 and self.t[self.i - 1].text == ")":
+                raise err("E1010", "unexpected token (expected a key, found `)`)", t)
             op = self.advance().text
             return {"node": "assign", "target": {"name": name, "key": key}, "op": op, "value": self.expr()}
         raise self.unexpected("a statement")
@@ -969,20 +1114,31 @@ class Parser:
         if self.at_p(")"):
             self.advance()
             return {"node": "call", "callee": callee, "args": []}
-        first = self.expr()
-        if self.at_kw("for"):
-            self.advance()
-            var = self.ident()
-            self.expect_kw("in")
-            over = self.set_expr()
-            self.expect_p(")")
-            return {"node": "comprehension", "callee": callee, "body": first, "var": var, "over": over}
-        args = [first]
-        while self.at_p(","):
+        args = []
+        while True:
+            item = self.expr()
+            if self.at_kw("for"):
+                # Section 4.4: a comprehension is the last argument.
+                self.advance()
+                var = self.ident()
+                self.expect_kw("in")
+                over = self.set_expr()
+                if args:
+                    self.us207.append("comprehension arguments")
+                filt = None
+                if self.at_kw("if"):
+                    self.us207.append("comprehension filter")
+                    self.advance()
+                    filt = self.expr()
+                self.expect_p(")")
+                return {"node": "comprehension", "callee": callee, "args": args, "body": item,
+                        "var": var, "over": over, "filter": filt}
+            args.append(item)
+            if not self.at_p(","):
+                break
             self.advance()
             if self.at_p(")"):
                 break
-            args.append(self.expr())
         self.expect_p(")")
         return {"node": "call", "callee": callee, "args": args}
 
@@ -1002,6 +1158,16 @@ def parse_with_lost_trivia(data):
 
 def parse_tokens(tokens):
     return Parser(tokens).parse_file()
+
+
+def parse_with_us207(data):
+    """Return (ast or DslError, [US-207 constructs the parse entered])."""
+    tokens, comments = lex(data)
+    p = Parser(tokens)
+    try:
+        return p.parse_file(), p.us207
+    except DslError as e:
+        return e, p.us207
 
 
 def trivia(assume, end=False):

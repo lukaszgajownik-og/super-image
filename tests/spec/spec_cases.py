@@ -72,6 +72,16 @@ def swap(old, new, text=None):
 
 GOALS = "\ngoals {\n  goal g1: win_rate(seat: 1) <= 55%\n}\n"
 
+# US-207: fragments for the cases of the Ticket to Ride extensions.
+TABLE = "  table bonus(won: bool): int 0 to 5 {\n    false: 0\n    true: 5\n  }\n"
+FACES = ("  card chip(c: colour, n: int 1 to 3) {\n    start: supply\n    faces {\n      red, 1\n"
+         "      blue, 3\n    }\n  }\n")
+BOARD = ("\nboard {\n  graph map {\n    node city { north, south }\n\n"
+         "    edge road(length: int 1 to 6) { north_south: north, south, 2 }\n  }\n}\n")
+STEP = "step main {\n    when: turns >= 0\n    repeat: true\n    choose: act\n    otherwise: act\n  }"
+PROCEDURES = ("\nprocedures {\n  procedure refill(p: player) {\n    move 1 from deck to supply\n  }\n\n"
+              "  procedure tidy {\n    shuffle deck\n  }\n}\n")
+
 # (name, section of the spec, source, expected code, EBNF accepts)
 CASES = [
     # -- valid files ---------------------------------------------------------
@@ -194,4 +204,41 @@ CASES = [
     ("missing visibility", "5.2", swap("zone supply { visibility: public }", "zone supply { ordered: true }"), "E1027", True),
     ("cost before require", "5.2", swap("    require { true }\n", "    cost {\n      score(actor) -= 1\n    }\n    require { true }\n"), "E1028", True),
     ("empty parentheses after an action name", "7.9", swap("action act {", "action act() {"), "E1034", False),
+] + [
+    # -- US-207: constructs for Ticket to Ride ------------------------------------
+    ("table", "7.4", swap("  counter score", TABLE + "\n  counter score"), None, True),
+    ("card with faces", "7.4", swap("  counter score", FACES + "\n  counter score"), None, True),
+    ("one-line faces", "3.10", swap("  counter score", "  card chip(c: colour, n: int 1 to 3) {\n    start: supply\n    faces { red, 1 }\n  }\n\n  counter score"), None, True),
+    ("copies per face", "6.5", swap("  counter score", TABLE + "\n  card chip(won: bool) {\n    copies: bonus(won)\n    start: supply\n  }\n\n  counter score"), None, True),
+    ("edge fields", "7.5", swap("\nzones {", BOARD + "\nzones {"), None, True),
+    ("edge without fields after US-207", "7.5", swap("\nzones {", "\nboard {\n  graph map {\n    node city { north, south }\n    edge road { north_south: north, south }\n  }\n}\n\nzones {"), None, True),
+    ("step guard, repeat and otherwise", "7.8", swap("step main { choose: act }", STEP), None, True),
+    ("procedures and do", "7.15", swap("\nend {", PROCEDURES + "\nend {", base(stmt="do refill(actor)\n      do tidy")), None, True),
+    ("turn_end trigger", "7.10", swap("\nend {", "\ntriggers {\n  trigger reset {\n    on: turn_end\n    effect {\n      score(actor) = 0\n    }\n  }\n}\n\nend {"), None, True),
+    ("move with a pattern", "9.1", base(stmt="move 2 stone from supply to deck\n      move all stone from supply to deck\n      move 1 chip(red, 2) from supply to bottom of deck"), None, True),
+    ("move one component", "9.8", base(stmt="move at(supply, 1) to bottom of deck\n      move top(deck) to supply"), None, True),
+    ("count with a pattern", "8.6", base(req="count(supply, stone) > 0 and count(supply, chip(red, 1)) == 0"), None, True),
+    ("zone as a set", "8.5", base(stmt="for x in supply {\n        score(actor) += x.n\n      }"), None, True),
+    ("filters and graph functions", "8.7", base(when="connected(north, south, e for e in road if e.length > 1) or longest_trail(e.length for e in road) > 2"), None, True),
+    ("filtered set in count", "8.5", base(when="count(p for p in players if seat(p) > 1) == 1 and sum(seat(p) for p in players if true) > 0"), None, True),
+    ("contextual values as names", "3.7", base().replace("choose: act", "choose: draw").replace("action act {", "action draw {"), None, True),
+    ("doc above a procedure", "3.4", swap("\nend {", PROCEDURES.replace("  procedure tidy {", "  /// Doc.\n  procedure tidy {") + "\nend {", base(stmt="do tidy")), None, True),
+    ("pattern after the source zone", "4.3", base(stmt="move 2 from supply stone to deck"), "E1039", False),
+    ("bare procedure name", "4.3", base(stmt="refill"), "E1040", False),
+    ("bare call", "4.3", base(stmt="refill(actor)"), "E1040", False),
+    ("while", "4.3", base(stmt="while turns < 3 {\n        score(actor) += 1\n      }"), "E1041", False),
+    ("break", "4.3", base(stmt="break"), "E1041", False),
+    ("a counter called loop", "4.3", base(stmt="loop = 1"), None, True),
+    ("empty parentheses after a procedure name", "7.15", swap("\nend {", PROCEDURES.replace("procedure tidy {", "procedure tidy() {") + "\nend {"), "E1034", False),
+    ("do with empty parentheses", "9.9", base(stmt="do tidy()"), "E1034", False),
+    ("repeat that is not a boolean", "7.8", swap("step main { choose: act }", "step main {\n    repeat: 2\n    choose: act\n  }"), "E1010", False),
+    ("guard after choose", "5.2", swap("step main { choose: act }", "step main {\n    choose: act\n    when: true\n  }"), "E1028", True),
+    ("two otherwise lines", "5.2", swap("step main { choose: act }", "step main {\n    choose: act\n    otherwise: act\n    otherwise: act\n  }"), "E1025", True),
+    ("faces in a token", "5.2", swap("    start: supply\n  }", "    start: supply\n    faces { red }\n  }"), "E1026", False),
+    ("comprehension before the last argument", "4.4", base(when="connected(e for e in road, north) or true"), "E1010", False),
+    ("filter outside a comprehension", "4.4", base(req="count(supply if true) > 0"), "E1010", False),
+    ("empty faces", "4.1", swap("  counter score", "  card chip(c: colour) {\n    start: supply\n    faces {}\n  }\n\n  counter score"), "E1010", False),
+    ("doc above a face row", "3.4", swap("  counter score", FACES.replace("      red, 1\n", "      /// Doc.\n      red, 1\n") + "\n  counter score"), "E1031", True),
+    ("table row without a value", "4.2", swap("  counter score", TABLE.replace("    true: 5\n", "    true\n") + "\n  counter score"), "E1010", False),
+    ("turn_end with a zone", "7.10", swap("\nend {", "\ntriggers {\n  trigger reset {\n    on: turn_end(deck)\n    effect {\n      score(actor) = 0\n    }\n  }\n}\n\nend {"), None, True),
 ]

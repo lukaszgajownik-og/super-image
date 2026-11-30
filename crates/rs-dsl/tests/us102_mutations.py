@@ -27,7 +27,7 @@ sys.path.insert(0, os.path.join(ROOT, "tests", "spec"))
 sys.dont_write_bytecode = True
 
 from rsm_lexer import DslError  # noqa: E402
-from rsm_parser import parse  # noqa: E402
+from rsm_parser import parse_with_us207  # noqa: E402
 
 GAMES = {
     "nim": os.path.join(ROOT, "games", "nim", "nim.rsm"),
@@ -70,6 +70,10 @@ def normalise(node):
         for k, v in node.items():
             if k in TRIVIA_KEYS or v is None or v == []:
                 continue
+            if k == "repeat" and v is False:
+                # Section 13.4 (US-207): the empty value of a new field, which
+                # rs-dsl has from US-208 on; `null` and `[]` ones go above.
+                continue
             if k == "else" and isinstance(v, list):
                 # US-102 moved `end_comments` of `else` into an object
                 # `{"body", "end_comments"}`; the Python parser keeps the list.
@@ -95,17 +99,23 @@ def fnv1a64(data):
 
 
 def outcome(data):
+    """The verdict of the reference parser, and `us207`: the constructs of
+    US-207 (sections 13.4, 18.1) the parse entered. rs-dsl reads them from
+    US-208 on, so the Rust test requires only that it rejects those files."""
     try:
-        ast = parse(data)
-    except DslError as e:
-        return {"ok": False, "code": e.code, "line": e.line}
+        ast, used = parse_with_us207(data)
+    except DslError as e:  # the lexer rejects it
+        return {"ok": False, "code": e.code, "line": e.line, "us207": []}
     except RecursionError:
         return None
     except Exception:  # a bug in the reference tool, not a verdict
         return None
+    used = sorted(set(used))
+    if isinstance(ast, DslError):
+        return {"ok": False, "code": ast.code, "line": ast.line, "us207": used}
     stripped = normalise(ast)
     canonical = json.dumps(stripped, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-    return {"ok": True, "ast_fnv1a64": "%016x" % fnv1a64(canonical.encode("utf-8"))}
+    return {"ok": True, "ast_fnv1a64": "%016x" % fnv1a64(canonical.encode("utf-8")), "us207": used}
 
 
 def mutations(data, rng):

@@ -43,6 +43,10 @@ fn normalise(v: &Value) -> Value {
                 if UNTRACKED.contains(&k.as_str())
                     || x.is_null()
                     || x.as_array().is_some_and(Vec::is_empty)
+                    // Section 13.4 (US-207): `repeat: false` is the empty
+                    // value of a field rs-dsl has from US-208 on (changed in
+                    // the merge of US-207 into US-102).
+                    || (k == "repeat" && *x == Value::Bool(false))
                 {
                     continue;
                 }
@@ -145,6 +149,7 @@ fn us102_mutations_agree_with_the_reference_parser() {
     let mut asts = Vec::new();
     let mut shapes = Vec::new();
     let mut known = vec![0_usize; KNOWN_CODE_DIFFERENCES.len()];
+    let mut us207 = 0;
     for c in cases {
         let original = if c["game"] == "nim" { nim() } else { war() }.as_bytes();
         let start = usize::try_from(c["start"].as_u64().unwrap()).unwrap();
@@ -163,6 +168,21 @@ fn us102_mutations_agree_with_the_reference_parser() {
             String::from_utf8_lossy(&original[start..end]).escape_debug()
         );
         let expected_ok = c["ok"].as_bool().unwrap();
+        // The reference parse entered a construct of US-207 (sections 13.4,
+        // 18.1), which rs-dsl reads from US-208 on: rs-dsl must reject the
+        // file, the code is not compared. (Added in the merge of US-207.)
+        if c["us207"].as_array().is_some_and(|a| !a.is_empty()) {
+            match rs_dsl::parse(&source) {
+                Err(d) => {
+                    if let Err(e) = check_diagnostic_shape(&source, &d) {
+                        shapes.push(format!("{what}: {e}"));
+                    }
+                    us207 += 1;
+                }
+                Ok(_) => accept.push(format!("{what}: US-207 syntax accepted by rs-dsl")),
+            }
+            continue;
+        }
         match (rs_dsl::parse(&source), expected_ok) {
             (Ok(p), true) => {
                 if ast_hash(&p) != c["ast_fnv1a64"].as_str().unwrap() {
@@ -232,6 +252,11 @@ fn us102_mutations_agree_with_the_reference_parser() {
             k.reference
         );
     }
+    // US-207 syntax is a small part of the mutations of Nim and War.
+    assert!(
+        us207 < cases.len() / 10,
+        "{us207} mutations with US-207 syntax"
+    );
     let total = accept.len() + codes.len() + lines.len() + asts.len() + shapes.len();
     assert!(
         total == 0,

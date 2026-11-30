@@ -2,6 +2,15 @@
 
 Aktualizuje orkiestrator po każdym merge'u. Statusy: `todo`, `w toku`, `review`, `zrobione`, `zablokowane`.
 
+## Kamienie
+
+| Kamień | Stan | Gałąź | PR | Raport |
+|---|---|---|---|---|
+| M0 Szkielet | zakończony, kryterium spełnione (CI #6) | `m0-skeleton` | [#1](https://github.com/lukaszgajownik-og/super-image/pull/1) | [M0.md](https://github.com/lukaszgajownik-og/super-image/blob/m0-skeleton/docs/reports/M0.md) |
+| M1 DSL i silnik | w toku | `m1-dsl-engine` | | |
+
+## Stories
+
 | Story | Tytuł | Kamień | Status | Gałąź | Uwagi |
 |---|---|---|---|---|---|
 | US-001 | Workspace z granicami modułów | M0 Szkielet | zrobione | m0-skeleton | APPROVE, PASS, 0 rund poprawek |
@@ -9,10 +18,10 @@ Aktualizuje orkiestrator po każdym merge'u. Statusy: `todo`, `w toku`, `review`
 | US-003 | CI na trzech systemach i WASM | M0 Szkielet | zrobione | m0-skeleton | APPROVE, PASS, 0 rund; CI zielone na Linux, macOS, Windows |
 | US-004 | Pusty CLI | M0 Szkielet | zrobione | m0-skeleton | 1 runda poprawek (6 błędów testera), APPROVE, UX ACCEPT |
 | US-005 | CLAUDE.md i zasady pracy agentów | M0 Szkielet | zrobione | m0-skeleton | APPROVE, PASS, 0 rund |
-| US-101 | Specyfikacja DSL v0 | M1 DSL i silnik | review | us-101 | Review CHANGES (1 blocker, 3 major), UX CHANGES, testy w toku |
-| US-102 | Parser i AST w JSON | M1 DSL i silnik | todo | | |
+| US-101 | Specyfikacja DSL v0 | M1 DSL i silnik | zrobione | m1-dsl-engine | 1 runda poprawek (1 blocker, 3 major), potwierdzone przez review, testy i UX |
+| US-102 | Parser i AST w JSON | M1 DSL i silnik | w toku | us-102 | Implementer |
 | US-103 | Formatter | M1 DSL i silnik | todo | | |
-| US-104 | Walidacja statyczna i komunikaty błędów | M1 DSL i silnik | todo | | |
+| US-104 | Walidacja statyczna i komunikaty błędów | M1 DSL i silnik | w toku | ux-us-104 | Brief UX |
 | US-105 | Parametry nazwane | M1 DSL i silnik | todo | | |
 | US-106 | API maszyny stanów | M1 DSL i silnik | todo | | |
 | US-107 | Determinizm i losowość z ziarnem | M1 DSL i silnik | todo | | |
@@ -21,11 +30,13 @@ Aktualizuje orkiestrator po każdym merge'u. Statusy: `todo`, `w toku`, `review`
 | US-110 | Tanie kopiowanie stanu | M1 DSL i silnik | todo | | |
 | US-111 | Błędy zasad bez paniki | M1 DSL i silnik | todo | | |
 | US-112 | Nim i Wojna w DSL | M1 DSL i silnik | todo | | |
-| US-201 | Wsiąść do Pociągu w DSL | M2 Wsiąść do Pociągu | todo | | |
+| US-201 | Wsiąść do Pociągu w DSL | M2 Wsiąść do Pociągu | todo | | Wspólny opis zasad gotowy (`docs/games/ticket-to-ride.md`); czeka na US-208 |
 | US-202 | Implementacja referencyjna | M2 Wsiąść do Pociągu | todo | | |
 | US-203 | Test różnicowy | M2 Wsiąść do Pociągu | todo | | |
 | US-204 | Powtórki wzorcowe | M2 Wsiąść do Pociągu | todo | | |
 | US-205 | Pomiar wydajności | M2 Wsiąść do Pociągu | todo | | |
+| US-207 | Rozszerzenie specyfikacji DSL dla Wsiąść do Pociągu | M2 Wsiąść do Pociągu | todo | | Nowa story po przygotowaniu opisu zasad |
+| US-208 | Implementacja rozszerzeń DSL | M2 Wsiąść do Pociągu | todo | | Nowa story |
 | US-206 | Prywatność korpusu | M2 Wsiąść do Pociągu | todo | | |
 | US-301 | Wbudowane niezmienniki | M3a Fuzzer | todo | | |
 | US-302 | Niezmienniki projektanta | M3a Fuzzer | todo | | |

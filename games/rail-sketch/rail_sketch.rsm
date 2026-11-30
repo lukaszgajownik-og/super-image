@@ -1,0 +1,428 @@
+dsl 0
+
+/// A route-building game on an invented map, in the style of Ticket to
+/// Ride. Draw train cards, claim tracks with cards of one color, and
+/// connect the towns on your tickets. Abridged: two players, four towns.
+game rail_sketch {
+  title: "Rail sketch"
+}
+
+params {
+  /// Train cards a player may draw in one turn.
+  param cards_per_draw: int 1 to 5 = 2
+
+  /// Face-up train cards in the market.
+  param market_size: int 1 to 9 = 5
+
+  /// Trains each player starts with. Low on this small map, so that the
+  /// last round is reached.
+  param starting_trains: int 3 to 99 = 5
+
+  /// Train cards dealt to each player in setup.
+  param starting_hand: int 0 to 9 = 4
+
+  /// Tickets dealt to each player in setup, and drawn by `draw_tickets`.
+  param starting_tickets: int 1 to 3 = 3
+  param tickets_per_draw: int 1 to 3 = 3
+
+  /// Tickets a player must keep in the opening turn.
+  param opening_keep: int 1 to 3 = 2
+
+  /// A market with this many locomotives is replaced, at most
+  /// max_market_replacements times in a row.
+  param locomotive_limit: int 1 to 9 = 3
+  param max_market_replacements: int 0 to 9 = 3
+
+  /// With at least this many players, both tracks of a double track
+  /// can be claimed, by different players.
+  param double_track_players: int 2 to 6 = 4
+
+  /// A turn that ends with this many trains or fewer starts the last round.
+  param last_round_trains: int 0 to 99 = 2
+
+  /// Bonus for the longest trail.
+  param trail_bonus_points: int 0 to 99 = 10
+
+  /// The game is stopped and scored after this many turns.
+  param max_turns: int 1 to 100_000 = 1_000
+}
+
+players {
+  count: 2
+}
+
+components {
+  /// Card faces and track colors in one enum, because they share values.
+  /// A locomotive stands in for any color; a gray track takes any color.
+  enum color { red, blue, green, locomotive, gray }
+
+  /// Copies of each train card face. There are no gray cards.
+  table train_copies(face: color): int 0 to 20 {
+    red: 8
+    blue: 8
+    green: 8
+    locomotive: 10
+    gray: 0
+  }
+
+  /// 1 for a kept ticket, 0 for a returned one: adds up kept tickets.
+  table kept(keep: bool): int 0 to 1 {
+    false: 0
+    true: 1
+  }
+
+  /// Points for claiming a track of each length.
+  table track_points(length: int 1 to 4): int 1 to 10 {
+    1: 1
+    2: 3
+    3: 5
+    4: 8
+  }
+
+  /// A train card: ids 0 to 23 colors, 24 to 33 locomotives.
+  card train_card(face: color) {
+    copies: train_copies(face)
+    start: train_deck
+  }
+
+  /// A ticket scores its points if its owner connects its two towns.
+  card ticket(a: town, b: town, points: int 1 to 30) {
+    start: ticket_deck
+    faces {
+      ashford, bramble, 3
+      ashford, corrin, 4
+      ashford, dunmore, 9
+      bramble, corrin, 2
+      bramble, dunmore, 7
+      corrin, dunmore, 5
+    }
+  }
+
+  /// Points of each player.
+  counter score per player: int -1_000 to 1_000 = 0
+
+  /// Trains a player can still place.
+  counter trains_left per player: int 0 to 99 = starting_trains
+
+  /// Seat of the player who claimed a track, or 0 while it is free.
+  counter claimed_by per track: int 0 to count(players) = 0
+
+  /// Train cards drawn in the current turn. A draw that ends the drawing
+  /// (a face-up locomotive, or no card left) sets it to cards_per_draw.
+  counter drawn: int 0 to cards_per_draw = 0
+
+  /// The turn after which the game ends, or 0 before the last round.
+  counter end_turn: int 0 to max_turns + count(players) = 0
+
+  /// Consecutive passes.
+  counter passes: int 0 to count(players) = 0
+
+  /// Tickets completed, set by the final scoring.
+  counter tickets_completed per player: int 0 to 6 = 0
+
+  /// Length of the longest trail, set by the final scoring.
+  counter trail_length per player: int 0 to 99 = 0
+
+  /// 1 for the players with the longest trail.
+  counter trail_bonus per player: int 0 to 1 = 0
+}
+
+board {
+  /// The rail network.
+  graph network {
+    /// Towns on the map.
+    node town { ashford, bramble, corrin, dunmore }
+
+    /// Tracks with their length and color. Two tracks that join the
+    /// same towns form a double track.
+    edge track(length: int 1 to 4, color: color) {
+      ashford_bramble: ashford, bramble, 2, red
+      bramble_corrin: bramble, corrin, 1, blue
+      bramble_corrin_2: bramble, corrin, 1, green
+      corrin_dunmore: corrin, dunmore, 4, gray
+    }
+  }
+}
+
+zones {
+  /// Face-down train cards.
+  zone train_deck {
+    visibility: hidden
+    ordered: true
+  }
+
+  /// Face-up train cards anyone may take.
+  zone market { visibility: public }
+
+  /// Spent train cards, face up.
+  zone discard { visibility: public }
+
+  /// Train cards in hand.
+  zone hand per player { visibility: owner }
+
+  /// Face-down tickets.
+  zone ticket_deck {
+    visibility: hidden
+    ordered: true
+  }
+
+  /// Tickets drawn but not yet kept or returned.
+  zone pending per player { visibility: owner }
+
+  /// Tickets a player keeps until the end.
+  zone tickets per player { visibility: owner }
+}
+
+setup {
+  shuffle train_deck
+  shuffle ticket_deck
+  deal starting_hand from train_deck to hand
+  do refill_market
+  deal starting_tickets from ticket_deck to pending
+}
+
+turn {
+  order: seats
+
+  /// Draw cards, claim a track or draw tickets. Pass only when
+  /// nothing else is possible.
+  step main {
+    when: turns >= count(players)
+    choose: draw_face_up, draw_from_deck, claim_route, draw_tickets
+    otherwise: pass
+  }
+
+  /// Keep some of the tickets just drawn; in the opening turn, the
+  /// tickets dealt in setup.
+  step choose_tickets {
+    when: count(pending(actor)) > 0
+    choose: keep_tickets
+  }
+
+  /// Draw again while the turn allows more cards.
+  step second_draw {
+    when: drawn in 1 to cards_per_draw - 1
+    repeat: true
+    choose: draw_face_up, draw_from_deck
+  }
+}
+
+actions {
+  /// Take a face-up card. A locomotive may only be the first card of
+  /// a turn, and then it is the only one.
+  action draw_face_up(face: color) {
+    require {
+      count(market, train_card(face)) > 0
+      face != locomotive or drawn == 0
+    }
+    effect {
+      move 1 train_card(face) from market to hand(actor)
+      if face == locomotive {
+        drawn = cards_per_draw
+      } else {
+        drawn += 1
+      }
+      do refill_market
+      do stop_drawing_if_stuck
+      passes = 0
+    }
+  }
+
+  /// Take the top card of the deck.
+  action draw_from_deck {
+    require { count(train_deck) > 0 or count(discard) > 0 }
+    effect {
+      do draw_card(actor)
+      drawn += 1
+      do stop_drawing_if_stuck
+      passes = 0
+    }
+  }
+
+  /// Claim a free track: pay its length in cards of one color, with
+  /// locomotives standing in for any of them.
+  action claim_route(route: track, face: color, locomotives: int 0 to 4) {
+    require {
+      claimed_by(route) == 0
+      // With few players, a claimed track closes its twin for everyone.
+      count(players) >= double_track_players or all(claimed_by(t) == 0 for t in parallel(route))
+      // Nobody claims both tracks of a double track.
+      all(claimed_by(t) != seat(actor) for t in parallel(route))
+      locomotives <= route.length
+      // Paying with locomotives only: they cover the whole length.
+      face != locomotive or locomotives == route.length
+      // Paying with a color: at least one card of it, matching the track
+      // unless the track is gray.
+      face == locomotive or locomotives < route.length
+      face == locomotive or route.color == gray or route.color == face
+    }
+    cost {
+      move (route.length - locomotives) train_card(face) from hand(actor) to discard
+      move locomotives train_card(locomotive) from hand(actor) to discard
+      trains_left(actor) -= route.length
+    }
+    effect {
+      claimed_by(route) = seat(actor)
+      score(actor) += track_points(route.length)
+      do refill_market
+      passes = 0
+    }
+  }
+
+  /// Draw up to three tickets.
+  action draw_tickets {
+    require { count(ticket_deck) > 0 }
+    effect {
+      move min(tickets_per_draw, count(ticket_deck)) from ticket_deck to pending(actor)
+      passes = 0
+    }
+  }
+
+  /// Keep at least one of the pending tickets, opening_keep in the
+  /// opening turn. The others go under the ticket deck, lowest first.
+  action keep_tickets(keep_1: bool, keep_2: bool, keep_3: bool) {
+    require {
+      // Only a position that holds a ticket can be kept.
+      not keep_2 or count(pending(actor)) >= 2
+      not keep_3 or count(pending(actor)) >= 3
+      kept(keep_1) + kept(keep_2) + kept(keep_3) >= 1
+      turns >= count(players) or kept(keep_1) + kept(keep_2) + kept(keep_3) >= opening_keep
+    }
+    effect {
+      // Highest position first, so that lower positions do not shift.
+      if keep_3 {
+        move at(pending(actor), 3) to tickets(actor)
+      }
+      if keep_2 {
+        move at(pending(actor), 2) to tickets(actor)
+      }
+      if keep_1 {
+        move at(pending(actor), 1) to tickets(actor)
+      }
+      move all from pending(actor) to bottom of ticket_deck
+      passes = 0
+    }
+  }
+
+  /// Do nothing. Offered only when no other action is possible.
+  action pass {
+    effect {
+      passes += 1
+    }
+  }
+}
+
+procedures {
+  /// If the deck is empty, the discards become a new shuffled deck.
+  procedure restock_deck {
+    if count(train_deck) == 0 and count(discard) > 0 {
+      move all from discard to bottom of train_deck
+      shuffle train_deck
+    }
+  }
+
+  /// Draw the top train card into a hand, restocking the deck first.
+  procedure draw_card(p: player) {
+    do restock_deck
+    if count(train_deck) > 0 {
+      move 1 from train_deck to hand(p)
+    }
+  }
+
+  /// Turn up cards until the market is full or no card is left.
+  procedure fill_market {
+    for slot in 1 to market_size {
+      if count(market) < market_size {
+        do restock_deck
+        if count(train_deck) > 0 {
+          move 1 from train_deck to market
+        }
+      }
+    }
+  }
+
+  /// Fill the market, then replace it while it shows locomotive_limit
+  /// locomotives, at most max_market_replacements times.
+  procedure refill_market {
+    do fill_market
+    for replacement in 1 to max_market_replacements {
+      if count(market, train_card(locomotive)) >= locomotive_limit {
+        move all from market to discard
+        do fill_market
+      }
+    }
+  }
+
+  /// End the drawing when no card can be drawn any more.
+  procedure stop_drawing_if_stuck {
+    if count(train_deck) == 0 and count(discard) == 0 {
+      if count(market, train_card(locomotive)) == count(market) {
+        drawn = cards_per_draw
+      }
+    }
+  }
+}
+
+triggers {
+  /// A player who ends a turn with last_round_trains trains or fewer
+  /// starts the last round: everyone, that player included, has one
+  /// more turn.
+  trigger last_round {
+    on: turn_end
+    when: end_turn == 0 and trains_left(actor) <= last_round_trains
+    effect {
+      end_turn = turns + count(players)
+    }
+  }
+
+  /// Every turn starts with no card drawn.
+  trigger new_turn {
+    on: turn_end
+    effect {
+      drawn = 0
+    }
+  }
+}
+
+end {
+  /// The last round is over.
+  condition final_round {
+    when: end_turn > 0 and turns >= end_turn
+    outcome: by_score
+  }
+
+  /// Every player passed, one after another.
+  condition stalemate {
+    when: passes >= count(players)
+    outcome: by_score
+  }
+
+  /// Long games are stopped and scored.
+  condition turn_limit {
+    when: turns >= max_turns
+    outcome: by_score
+  }
+}
+
+scoring {
+  final {
+    for p in players {
+      for t in tickets(p) {
+        if connected(t.a, t.b, r for r in track if claimed_by(r) == seat(p)) {
+          score(p) += t.points
+          tickets_completed(p) += 1
+        } else {
+          score(p) -= t.points
+        }
+      }
+      trail_length(p) = longest_trail(r.length for r in track if claimed_by(r) == seat(p))
+    }
+    for p in players {
+      if trail_length(p) > 0 and all(trail_length(p) >= trail_length(q) for q in players) {
+        score(p) += trail_bonus_points
+        trail_bonus(p) = 1
+      }
+    }
+  }
+  rank_by: score, tickets_completed, trail_bonus
+}
