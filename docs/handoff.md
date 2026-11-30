@@ -42,6 +42,18 @@ Uwagi z review i odbioru UX US-004, do zrobienia zanim powstanie pierwsze prawdz
 
 - Zakazać `HashMap`/`HashSet`/`RandomState` w rdzeniu (clippy.toml) albo wymusić deterministyczny hasher: domyślny hasher bierze entropię z systemu.
 
+## Integracja US-104 + US-106
+
+- Silnik (US-106) ma własny ewaluator wyrażeń stałych (`const_value` w `instance.rs`, `floor_div`/`floor_mod` w `exec.rs`), a spec §14 (US-104) mówi, że walidator i silnik współdzielą `rs_dsl::consteval`. Po merge'u obu: silnik przechodzi na `consteval` (semantyka dziś identyczna — sprawdził reviewer US-104).
+
+## US-110 Tanie kopiowanie stanu
+
+- Z review US-106: każda instrukcja prymitywna alokuje `Vec<bool>` długości liczby instancji wyzwalaczy i przegląda wszystkie (O(instrukcje × instancje)) — indeks wyzwalaczy po obserwowanej strefie. Każdy kandydat z kosztem klonuje cały `Core` (setki kandydatów `claim_route` w TtR) — dziennik cofania zamiast klonu. `legal_actions` alokuje `String` nazw dla każdej akcji.
+
+## US-111 Błędy bez paniki
+
+- Ujednolicić `rs_engine::ErrorCode` z `rs_dsl::Code` (silnik używa niektórych E2xxx szerzej niż §15.2, np. E2014 dla pustego enum, E2002 dla nieznanej widoczności).
+
 ## US-201 / US-202 Wsiąść do Pociągu
 
 - US-203: linie `expect` z wartościami liczników w powtórkach z rozbieżności (odłożone z briefu US-108).
