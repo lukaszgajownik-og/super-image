@@ -742,9 +742,10 @@ fn odd_files_do_not_crash() {
     );
 }
 
-// Brief section 11 ("25 bledow skladni | 20 pokazanych") and section 5
-// ("Parser zbiera wszystkie bledy skladni ..., najwyzej jeden blad na
-// linie"): syntax errors on several lines are all collected.
+// Orchestrator's decision of US-102 (M1 log): the parser reports only its
+// first syntax error; the brief (section 5, section 11 "25 bledow skladni")
+// will be brought in line. So 25 syntax errors give one diagnostic, and the
+// limit of 20 with its footer applies to validation errors.
 #[test]
 fn syntax_errors_on_several_lines_are_all_collected() {
     let d = scratch();
@@ -761,12 +762,27 @@ fn syntax_errors_on_several_lines_are_all_collected() {
         ),
     );
     let v = envelope(&run_in(&d, &["check", "--json", "many.rsm"], None));
+    assert_eq!(v["result"]["errors"], 1, "{}", codes_of(&v).join(" "));
+    assert_eq!(v["result"]["stages"]["validate"], "skipped");
+    let o = run_in(&d, &["check", "many.rsm"], None);
+    assert_eq!(o.stderr.matches("error[E1014]").count(), 1, "{}", o.stderr);
+    assert!(!o.stderr.contains("not shown"), "{}", o.stderr);
+    // 25 validation errors: 20 shown, the footer counts the rest.
+    let invariants: Vec<String> = (0..25)
+        .map(|i| format!("  invariant i{i}: count(supply) == unknown_{i}"))
+        .collect();
+    put(
+        &d,
+        "many.rsm",
+        replace_line(&nim(), 85, &invariants.join("\n")),
+    );
+    let v = envelope(&run_in(&d, &["check", "--json", "many.rsm"], None));
     assert_eq!(v["result"]["errors"], 25, "{}", codes_of(&v).join(" "));
     let o = run_in(&d, &["check", "many.rsm"], None);
-    assert_eq!(o.stderr.matches("error[E1014]").count(), 20, "{}", o.stderr);
+    assert_eq!(o.stderr.matches("error[E2002]").count(), 20, "{}", o.stderr);
     assert!(
         o.stderr
-            .contains("\nnote: 5 more errors not shown; rerun with `--verbose` to see them\n"),
+            .contains("\nnote: 5 more errors and 1 more warning not shown;"),
         "{}",
         o.stderr
     );

@@ -542,7 +542,12 @@ fn usage_error(err: &clap::Error, args: &[OsString]) -> Diagnostic {
             codes::INVALID_ARGUMENTS,
             format!("unexpected argument `{flag}`"),
         )
-        .with_help(format!("run `{}` to see the usage", help_command(owner))),
+        .with_help(if owner == Some("check") {
+            // US-104 brief, section 1: one file per `check`.
+            format!("check one file at a time, for example `{BIN} check games/nim/nim.rsm`")
+        } else {
+            format!("run `{}` to see the usage", help_command(owner))
+        }),
         ErrorKind::InvalidValue | ErrorKind::NoEquals | ErrorKind::TooFewValues => {
             let value = context_string(err, ContextKind::InvalidValue).unwrap_or_default();
             let valid = context_strings(err, ContextKind::ValidValue);

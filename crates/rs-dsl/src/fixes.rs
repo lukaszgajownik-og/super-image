@@ -2,26 +2,48 @@
 //! 10): the texts of the brief, notes with context, and a certain fix
 //! (`suggestion`) where there is one.
 //!
-//! The parser returns its first error with a code, a span and a help line
-//! (US-102). The fix often needs the text around the span (is `;` the last
-//! code on its line, which blocks are still open at the end of the file),
-//! so it is computed here from the source, after parsing. [`crate::parse`]
-//! itself is unchanged.
+//! The parser returns its first error with a code, a span, a help line and
+//! the structural facts it knows (US-102, [`Hint`]): which one mark it
+//! expected, whether the file ended inside a block, whether `elif` follows
+//! the `}` of a branch. A fix is offered only when those facts make it
+//! certain (brief section 7); its text and place come from the source
+//! around the span (is `;` the last code on its line, which blocks are
+//! still open at the end of the file). Messages are never read.
 
-use crate::diagnostic::{Code, Diagnostic};
-use crate::lexer::{self, Kind, Punct};
+use crate::diagnostic::{Code, Diagnostic, Hint};
+use crate::lexer::{self, Kind, Punct, Token};
 use crate::span::Span;
 
 /// The presented form of the parser error `d` for the normalised text
-/// `text` (BOM removed, CRLF read as LF).
-pub(crate) fn present(d: Diagnostic, text: &str) -> Diagnostic {
+/// `text` (BOM removed, CRLF read as LF). `had_bom`: the file started with
+/// a byte order mark, so an empty `text` is not an empty file.
+pub(crate) fn present(d: Diagnostic, text: &str, had_bom: bool) -> Diagnostic {
     let snippet = slice(text, d.span);
-    match d.code {
-        Code::E1002 => missing_header(d, text),
-        Code::E1003 if d.message.starts_with("unexpected character") => d.label("not allowed here"),
-        Code::E1009 => snake_case(d, text, &snippet),
-        Code::E1010 if d.message.ends_with("found end of file") => unclosed(d, text),
-        Code::E1010 => insert_punct(d),
+    match (d.code, d.hint_of()) {
+        (Code::E1002, _) => missing_header(d, text, had_bom),
+        (Code::E1003, _) => d.label("not allowed here"),
+        (Code::E1009, _) => snake_case(d, text, &snippet),
+        (Code::E1010, Some(Hint::UnclosedBlock)) => unclosed(d, text),
+        (
+            Code::E1010,
+            Some(Hint::Expected {
+                punct,
+                at_eof,
+                at_eol,
+            }),
+        ) => insert_punct(d, text, punct, at_eof, at_eol),
+        (Code::E1038, Some(Hint::OperatorChain)) => {
+            let mut d = d;
+            d.help = Some("split the expression with `let`, or use `sum(...)`".into());
+            d
+        }
+        (code, _) => present_by_code(code, d, text, &snippet),
+    }
+}
+
+/// The presentations that depend on the code and the text of the span only.
+fn present_by_code(code: Code, d: Diagnostic, text: &str, snippet: &str) -> Diagnostic {
+    match code {
         Code::E1011 => brace_line(d, text),
         Code::E1012 => {
             let span = d.span;
@@ -32,7 +54,7 @@ pub(crate) fn present(d: Diagnostic, text: &str) -> Diagnostic {
                 .suggest(span, "==")
         }
         Code::E1013 => {
-            let word = match snippet.as_str() {
+            let word = match snippet {
                 "&&" => "and",
                 "||" => "or",
                 _ => "not",
@@ -46,7 +68,7 @@ pub(crate) fn present(d: Diagnostic, text: &str) -> Diagnostic {
                 .suggest(span, replacement)
         }
         Code::E1014 => semicolon(d, text),
-        Code::E1015 => else_if(d, text, &snippet),
+        Code::E1015 => else_if(d, text, snippet),
         Code::E1017 => {
             let mut d = d;
             d.message = "comparisons cannot be chained".into();
@@ -126,14 +148,14 @@ fn spaced(text: &str, span: Span, word: &str, after: bool) -> String {
 
 /// `E1002`: the first word of the first significant line, or `1:1` in a
 /// file without code.
-fn missing_header(mut d: Diagnostic, text: &str) -> Diagnostic {
+fn missing_header(mut d: Diagnostic, text: &str, had_bom: bool) -> Diagnostic {
     d.label = None;
     let significant = text.split('\n').enumerate().find(|(_, l)| {
         let t = l.trim_start();
         !t.is_empty() && !t.starts_with("//")
     });
     let Some((i, line)) = significant else {
-        let note = if text.is_empty() {
+        let note = if text.is_empty() && !had_bom {
             "the file is empty"
         } else {
             "the file has no code, only comments and blank lines"
@@ -259,15 +281,104 @@ fn end_of_code(text: &str) -> Span {
     Span::point(1, 1)
 }
 
-/// `E1010` "expected `:`, found ...": insert the one missing mark.
-fn insert_punct(d: Diagnostic) -> Diagnostic {
-    for mark in [":", ",", ")", "}"] {
-        if d.message.starts_with(&format!("expected `{mark}`, found")) {
-            let at = d.span.start();
-            return d.suggest(at, mark);
+/// `E1010` where the parser expected exactly one mark. The help names only
+/// the insertion; the fix inserts the mark right after the previous token
+/// when that is certain:
+/// - never at the end of the file (more may be missing than this mark);
+/// - `)` only when no operator stands between the open `(` and the token
+///   found at the depth of that `(`: `sum(count(pile(p)) for p in players
+///   == 52` gets it, `count(heap(which) >= amount }` does not, since the
+///   `)` may belong before `>=`;
+/// - `:` after a property key, `,` and `}` (end of a one-line block).
+fn insert_punct(
+    mut d: Diagnostic,
+    text: &str,
+    punct: &'static str,
+    at_eof: bool,
+    at_eol: bool,
+) -> Diagnostic {
+    let Ok(tokens) = lexer::lex(text) else {
+        return d;
+    };
+    let at = tokens
+        .iter()
+        .position(|t| t.span.line == d.span.line && t.span.column == d.span.column);
+    let prev_end = at
+        .and_then(|i| i.checked_sub(1))
+        .and_then(|i| tokens.get(i))
+        .filter(|t| !matches!(t.kind, Kind::Nl { .. } | Kind::Eof))
+        .map(|t| Span::point(t.span.end_line, t.span.end_column));
+    let found = if at_eol {
+        "the end of the line".to_owned()
+    } else {
+        let snippet = slice(text, d.span);
+        if snippet.is_empty() {
+            "here".to_owned()
+        } else {
+            format!("before `{snippet}`")
         }
+    };
+    d.help = Some(if at_eof {
+        format!("insert `{punct}` at the end of the file")
+    } else if at_eol {
+        format!("insert `{punct}` at {found}")
+    } else {
+        format!("insert `{punct}` {found}")
+    });
+    let certain = !at_eof
+        && match punct {
+            ")" => at.is_some_and(|i| no_operator_in_open_paren(&tokens, i)),
+            "}" => at_eol,
+            ":" | "," => !at_eol,
+            _ => false,
+        };
+    match (certain, prev_end) {
+        (true, Some(span)) => d.suggest(span, punct),
+        _ => d,
     }
-    d
+}
+
+/// `true` when, between the innermost open `(` before token `i` and token
+/// `i`, no binary operator stands at the depth of that `(`.
+fn no_operator_in_open_paren(tokens: &[Token], i: usize) -> bool {
+    let mut depth: u32 = 0;
+    let mut k = i;
+    while let Some(prev) = k.checked_sub(1) {
+        let Some(t) = tokens.get(prev) else {
+            return false;
+        };
+        match &t.kind {
+            Kind::Punct(Punct::RParen) => depth = depth.saturating_add(1),
+            Kind::Punct(Punct::LParen) => {
+                if depth == 0 {
+                    return true;
+                }
+                depth = depth.saturating_sub(1);
+            }
+            Kind::Punct(
+                Punct::EqEq
+                | Punct::NotEq
+                | Punct::Lt
+                | Punct::Le
+                | Punct::Gt
+                | Punct::Ge
+                | Punct::Plus
+                | Punct::Minus
+                | Punct::Star
+                | Punct::Slash
+                | Punct::Comma,
+            )
+            | Kind::Keyword("and" | "or" | "not" | "mod")
+                if depth == 0 =>
+            {
+                return false;
+            }
+            Kind::Nl { .. } | Kind::Punct(Punct::LBrace | Punct::RBrace) => return false,
+            _ => {}
+        }
+        k = prev;
+    }
+    false
 }
 
 /// `E1011`: join `{` to the end of its header line.
@@ -317,9 +428,13 @@ fn semicolon(mut d: Diagnostic, text: &str) -> Diagnostic {
 /// `E1015`: `elif` and friends, or `else` on a new line.
 fn else_if(mut d: Diagnostic, text: &str, word: &str) -> Diagnostic {
     let span = d.span;
+    let hint = d.hint_of();
     if word == "else" {
         d.message = "`else` must follow `}` on the same line".into();
-        let Some(prev) = previous_code(text, span) else {
+        // Only an `else` on the line after the `}` of a branch is fixed by
+        // joining the lines.
+        let prev = previous_code(text, span).filter(|_| hint == Some(Hint::ElseOnNewLine));
+        let Some(prev) = prev else {
             return d;
         };
         return d.label("on a new line").suggest(
@@ -328,9 +443,15 @@ fn else_if(mut d: Diagnostic, text: &str, word: &str) -> Diagnostic {
         );
     }
     d.help = None;
-    d.label("use `else if`")
-        .help(format!("replace `{word}` with `else if`"))
-        .suggest(span, "else if")
+    let d = d
+        .label("use `else if`")
+        .help(format!("replace `{word}` with `else if`"));
+    // `else if` is a fix only right after the `}` of an `if` branch.
+    if hint == Some(Hint::ElifAfterBrace) {
+        d.suggest(span, "else if")
+    } else {
+        d
+    }
 }
 
 #[cfg(test)]
@@ -341,7 +462,7 @@ mod tests {
         let text = lexer::normalize(src);
         match crate::parse(src) {
             Ok(_) => panic!("parsed: {src}"),
-            Err(d) => present(d, &text),
+            Err(d) => present(d, &text, src.starts_with('\u{feff}')),
         }
     }
 

@@ -122,7 +122,11 @@ fn with_suggestion() -> Vec<(&'static str, String)> {
         ("E1009 new snake_case name", replace_line(nim(), 21, "  param maxTakeCount: int 1 to 20 = 3")),
         ("E1010 missing `}` at the end (example 9)", nim().trim_end().strip_suffix('}').unwrap_or(nim()).to_owned()),
         ("E1010 missing `:` after a property", replace_line(nim(), 41, "  zone supply { visibility public }")),
-        ("E1010 missing `)`", replace_line(nim(), 69, "    require { count(heap(which) >= amount }")),
+        // Orchestrator, US-104 fix round (UX example): a missing `)` gets the
+        // fix only when no operator stands between the open `(` and the
+        // token found; `count(heap(which) >= amount }` gets none (see
+        // `missing_paren_after_an_operator_gets_no_fix`).
+        ("E1010 missing `)`", replace_line(war(), 102, "  invariant cards_in_piles: sum(count(pile(p)) for p in players == 52")),
         ("E1002 empty file (example 16)", String::new()),
         ("E1002 no header", nim().replacen("dsl 0\n\n/// Nim, normal play. Stones lie in three heaps. On your turn, take\n/// one or more stones from a single heap. Whoever takes the last\n/// stone wins.\n", "", 1)),
         ("E2024 (example 5)", replace_line(nim(), 62, "    choose: take, take")),
@@ -206,6 +210,25 @@ fn end_of_file_inside_parentheses_gets_no_wrong_fix() {
             );
         }
     }
+}
+
+// Orchestrator, US-104 fix round (UX and reviewer): the `)` of
+// `count(heap(which) >= amount }` may belong before `>=` or before `}`, so
+// the fix is not certain and there is none; a property key without its
+// `:` gets the certain insertion.
+#[test]
+fn missing_paren_after_an_operator_gets_no_fix() {
+    let src = replace_line(nim(), 69, "    require { count(heap(which) >= amount }");
+    let r = rs_dsl::check(&src);
+    assert_eq!(r.diagnostics.first().map(code).as_deref(), Some("E1010"));
+    assert!(
+        r.diagnostics.iter().all(|d| d.suggestion().is_none()),
+        "{}",
+        dump(&r)
+    );
+    let src = replace_line(nim(), 41, "  zone supply { visibility public }");
+    let fixed = fix_first(&src).unwrap_or_else(|e| panic!("{e}"));
+    assert!(fixed.contains("visibility: public"), "{fixed}");
 }
 
 // Found by the property test below: `elif` that does not follow `}` gets

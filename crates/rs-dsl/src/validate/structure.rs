@@ -18,26 +18,22 @@ impl Validator<'_> {
     pub(super) fn check_structure(&mut self) {
         let p = self.p;
         let present = self.loc.sections();
+        // An empty section and an absent one have equal ASTs (section 13.2)
+        // and the formatter removes empty sections, so both give the same
+        // code: `E2001` for `actions` without an action, `E2019` for `end`
+        // without a condition (section 14). Only the place and the wording
+        // use the source.
         for name in REQUIRED {
             let missing = match name {
                 "game" => p.game.is_none(),
                 "players" => p.players.is_none(),
                 "turn" => p.turn.is_none(),
-                "actions" => p.actions.is_empty() && !present.iter().any(|(s, _)| s == "actions"),
-                _ => p.end.is_empty() && !present.iter().any(|(s, _)| s == "end"),
+                "actions" => p.actions.is_empty(),
+                _ => p.end.is_empty(),
             };
             if missing {
                 self.missing_section(name, &present);
             }
-        }
-        if p.end.is_empty()
-            && let Some((_, span)) = present.iter().find(|(s, _)| s == "end")
-        {
-            self.push(
-                Diagnostic::new(Code::E2019, *span, "`end` has no condition")
-                    .label("no `condition` inside")
-                    .help("add a `condition` with `when:` and `outcome:` to `end`"),
-            );
         }
         if let Some(players) = &p.players
             && !(1 <= players.min && players.min <= players.max && players.max <= 64)
@@ -78,6 +74,23 @@ impl Validator<'_> {
     }
 
     fn missing_section(&mut self, name: &str, present: &[(String, Span)]) {
+        // Written but empty: point at it.
+        if let Some((_, span)) = present.iter().find(|(s, _)| s == name) {
+            let d = if name == "end" {
+                Diagnostic::new(Code::E2019, *span, "`end` has no condition")
+                    .label("no `condition` inside")
+                    .help("add a `condition` with `when:` and `outcome:` to `end`")
+            } else {
+                Diagnostic::new(Code::E2001, *span, format!("`{name}` is empty"))
+                    .label(format!("no `{}` inside", name.trim_end_matches('s')))
+                    .help(format!(
+                        "add an `{}` to `{name}`",
+                        name.trim_end_matches('s')
+                    ))
+            };
+            self.push(d);
+            return;
+        }
         let rank = |s: &str| SECTION_WORDS.iter().position(|w| *w == s);
         let mine = rank(name);
         let next = present
@@ -88,15 +101,21 @@ impl Validator<'_> {
             Some((s, span)) => (span, format!("`{name}` belongs above `{s}`")),
             None => (self.end_of_file(), format!("`{name}` belongs here")),
         };
-        let help = if name == "end" {
-            "add the section; `end` needs at least one `condition`".to_owned()
-        } else {
-            format!("add the `{name}` section")
-        };
+        if name == "end" {
+            self.push(
+                Diagnostic::new(Code::E2019, span, "`end` has no condition")
+                    .label(label)
+                    .note("the `end` section is missing")
+                    .help(
+                        "add an `end` section with a `condition` that has `when:` and `outcome:`",
+                    ),
+            );
+            return;
+        }
         self.push(
             Diagnostic::new(Code::E2001, span, format!("missing section `{name}`"))
                 .label(label)
-                .help(help),
+                .help(format!("add the `{name}` section")),
         );
     }
 
@@ -503,6 +522,17 @@ impl Validator<'_> {
             (Some(Expr::Name { name, .. }), Some(per)) if name == per
         );
         if by_own_key {
+            // The key is the trigger's own `per` value: it must be of the
+            // zone's key type (`E2008`), and the zone must have a key.
+            let mut sc = Scope::new(Ctx::Trigger);
+            if let Some(per) = trigger.per.as_deref() {
+                sc.locals.push(Local {
+                    name: per.to_owned(),
+                    ty: self.per_key_type(per),
+                    per_key: true,
+                });
+            }
+            self.zone_ref(zone, &sc);
             return;
         }
         let fixed = match (&zone.key, &info.per) {
@@ -653,7 +683,10 @@ impl Validator<'_> {
             .flat_map(|t| t.steps.iter())
             .flat_map(|s| s.choose.iter())
             .collect();
-        for action in &p.actions {
+        // Without a `turn` section (`E2001`) no action is offered; saying so
+        // for each action would only repeat that error.
+        let turn_exists = p.turn.is_some();
+        for action in p.actions.iter().filter(|_| turn_exists) {
             if !offered.contains(&&action.name) {
                 let span = self.loc.name_or(action.span.get(), &action.name);
                 self.push(

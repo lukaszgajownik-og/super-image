@@ -719,6 +719,120 @@ fn us104_dsl_version_as_written() {
     }
 }
 
+// US-104 fix round (F): without `turn` the actions are not reported one by
+// one as never offered; the missing section says it.
+#[test]
+fn us104_no_e2018_without_turn() {
+    let src = edit(
+        BASE,
+        "turn {\n  order: seats\n  step main { choose: draw }\n}\n\n",
+        "",
+    );
+    let r = rs_dsl::check(&src);
+    assert_eq!(codes(&r), vec![Code::E2001]);
+}
+
+// US-104 fix round (G, I): the trigger's own key must have the zone's key
+// type; a zone in a constant position is not a constant.
+#[test]
+fn us104_emptied_key_type_and_zone_constant() {
+    let src = edit(
+        BASE,
+        "\nend {",
+        "\ntriggers {\n  trigger refill per color {\n    on: emptied(hand(color))\n    effect {\n      shuffle bag\n    }\n  }\n}\n\nend {",
+    );
+    let r = rs_dsl::check(&src);
+    assert_eq!(codes(&r), vec![Code::E2008], "{:#?}", r.diagnostics);
+    let src = edit(
+        BASE,
+        "card tile(color: color) { start: bag }",
+        "card tile(color: color) {\n    copies: bag\n    start: bag\n  }",
+    );
+    let r = rs_dsl::check(&src);
+    assert_eq!(codes(&r), vec![Code::E2013], "{:#?}", r.diagnostics);
+}
+
+// US-104 fix round (K): repeats on the line of the first diagnostic are not
+// named again in `also at line N`.
+#[test]
+fn us104_also_at_names_other_lines_only() {
+    let src = mutate(&WAR, 43, "    ordered: false");
+    let src = mutate(
+        &src,
+        66,
+        "      let mine = top(battle(actor)).rank + top(battle(actor)).rank",
+    );
+    let r = rs_dsl::check(&src);
+    let d = only(&r, Code::E2016);
+    assert_eq!(d.related().len(), 2);
+    assert_eq!(
+        d.notes().first().map(String::as_str),
+        Some("also at line 67")
+    );
+}
+
+// US-104 fix round (C): constructs of US-207 are `E1042`, not a syntax
+// error, with the section of the spec.
+#[test]
+fn us104_us207_constructs_are_not_supported_yet() {
+    let sketch = common::read("games/rail-sketch/rail_sketch.rsm");
+    let r = rs_dsl::check(&sketch);
+    let d = only(&r, Code::E1042);
+    assert_eq!(
+        d.message,
+        "`table` is not supported by this version of rulesmith yet"
+    );
+    assert_eq!(
+        d.notes(),
+        ["part of DSL 0 (spec section 7.4), support is planned".to_owned()]
+    );
+    assert_eq!(
+        d.help.as_deref(),
+        Some("rewrite this part without `table`, or use a newer rulesmith")
+    );
+    for (line, text) in [
+        (61, "    when: turns >= 0"),
+        (71, "      move amount stone from heap(which) to taken"),
+        (71, "      move top(heap(which)) to taken"),
+        (71, "      do refill"),
+        (
+            79,
+            "    when: all(count(heap(h)) == 0 for h in heap_name if true)",
+        ),
+    ] {
+        let r = rs_dsl::check(&mutate(&NIM, line, text));
+        assert_eq!(codes(&r), vec![Code::E1042], "{text}");
+    }
+    // A keyword used as a name stays E1018.
+    let r = rs_dsl::check(&mutate(
+        &NIM,
+        47,
+        "  zone procedures { visibility: public }",
+    ));
+    assert_eq!(codes(&r), vec![Code::E1018]);
+}
+
+// US-104 fix round (L): a binary file says so; a long operator chain gets
+// a help that fits it.
+#[test]
+fn us104_binary_file_and_operator_chain() {
+    let r = rs_dsl::check_bytes(b"\x00\x01\x02");
+    assert!(
+        r.diagnostics[0]
+            .notes()
+            .contains(&"the file looks binary, not a rules file".to_owned()),
+        "{:#?}",
+        r.diagnostics
+    );
+    let chain = vec!["1"; 30].join(" + ");
+    let r = rs_dsl::check(&mutate(&NIM, 85, &format!("  invariant i: {chain} == 0")));
+    let d = only(&r, Code::E1038);
+    assert_eq!(
+        d.help.as_deref(),
+        Some("split the expression with `let`, or use `sum(...)`")
+    );
+}
+
 mod no_panic {
     use proptest::prelude::*;
 

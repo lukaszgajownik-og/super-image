@@ -10,7 +10,7 @@ use serde::{Serialize, Serializer};
 
 use crate::span::Span;
 
-/// Diagnostic codes of the parser, `E1001` to `E1038` (section 15.1).
+/// Diagnostic codes of the parser, `E1001` to `E1038` and `E1042` (section 15.1).
 ///
 /// A code never changes meaning and a removed code is never reused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -91,6 +91,8 @@ pub enum Code {
     E1037,
     /// Blocks or expressions nested more than 20 levels deep.
     E1038,
+    /// A construct of DSL 0 this version does not read yet (US-207 constructs before US-208).
+    E1042,
     /// Missing required section.
     E2001,
     /// Unknown name.
@@ -179,7 +181,7 @@ pub enum Code {
 
 impl Code {
     /// Every parser code (section 15.1), in ascending order.
-    pub const ALL: [Code; 38] = [
+    pub const ALL: [Code; 39] = [
         Code::E1001,
         Code::E1002,
         Code::E1003,
@@ -218,6 +220,7 @@ impl Code {
         Code::E1036,
         Code::E1037,
         Code::E1038,
+        Code::E1042,
     ];
 
     /// Every validation code of section 15.2 that this crate knows, in
@@ -310,6 +313,7 @@ impl Code {
             Code::E1036 => "E1036",
             Code::E1037 => "E1037",
             Code::E1038 => "E1038",
+            Code::E1042 => "E1042",
             Code::E2001 => "E2001",
             Code::E2002 => "E2002",
             Code::E2003 => "E2003",
@@ -398,6 +402,7 @@ impl Code {
             Code::E1036 => "text in an expression",
             Code::E1037 => "name longer than 64 characters",
             Code::E1038 => "blocks or expressions nested more than 20 levels deep (section 4.4)",
+            Code::E1042 => "a construct of DSL 0 that this version of rulesmith does not read yet",
             Code::E2001 => "missing required section",
             Code::E2002 => "unknown name",
             Code::E2003 => "unknown zone",
@@ -509,6 +514,35 @@ pub struct Details {
     pub suggestion: Option<Suggestion>,
     /// Other places of the same error, merged into this one.
     pub related: Vec<Span>,
+    /// What the parser knew about its error, for `check` to build a fix
+    /// from (not part of the output).
+    #[serde(skip)]
+    pub(crate) hint: Option<Hint>,
+}
+
+/// Structural facts of a parser error that decide whether a fix is
+/// certain (US-104 brief, section 7). The parser sets them where it knows
+/// them; `check` never reads them out of message texts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Hint {
+    /// Exactly one punctuation mark was expected where the token of the
+    /// span stands.
+    Expected {
+        /// The mark, `:`, `,`, `)`, `}`, ...
+        punct: &'static str,
+        /// The token found is the end of the file.
+        at_eof: bool,
+        /// The token found is the end of a line.
+        at_eol: bool,
+    },
+    /// The file ends inside a multi-line block.
+    UnclosedBlock,
+    /// `elif`, `elsif` or `elseif` right after the `}` of an `if` branch.
+    ElifAfterBrace,
+    /// `else` on the line after the `}` of an `if` branch.
+    ElseOnNewLine,
+    /// The nesting limit was reached by a chain of binary operators.
+    OperatorChain,
 }
 
 /// One error or warning of the parser or the validator.
@@ -596,6 +630,18 @@ impl Diagnostic {
         self
     }
 
+    /// Records what the parser knows about the error.
+    #[must_use]
+    pub(crate) fn hint(mut self, hint: Hint) -> Self {
+        self.details_mut().hint = Some(hint);
+        self
+    }
+
+    /// The parser's facts about the error, if any.
+    pub(crate) fn hint_of(&self) -> Option<Hint> {
+        self.details.as_ref().and_then(|d| d.hint)
+    }
+
     /// Sets the certain fix.
     #[must_use]
     pub fn suggest(mut self, span: Span, replacement: impl Into<String>) -> Self {
@@ -649,7 +695,7 @@ mod tests {
         assert_eq!(names, sorted);
         assert!(names.iter().all(|n| n.starts_with("E10")));
         assert_eq!(names.first(), Some(&"E1001"));
-        assert_eq!(names.last(), Some(&"E1038"));
+        assert_eq!(names.last(), Some(&"E1042"));
         assert!(Code::E1001.stops_the_parser());
         assert!(Code::E1002.stops_the_parser());
         assert!(!Code::E1003.stops_the_parser());

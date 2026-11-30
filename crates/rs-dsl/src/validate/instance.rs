@@ -402,8 +402,9 @@ impl Validator<'_> {
         }
         let mut total: i128 = 0;
         let mut index = vec![0usize; domains.len()];
+        // One copy of the constants for the kind; each face rebinds its fields.
+        let mut face_env = env.clone();
         loop {
-            let mut face_env = env.clone();
             for ((f, values), i) in domains.iter().zip(&index) {
                 face_env.bind(f, values.get(*i)?.clone());
             }

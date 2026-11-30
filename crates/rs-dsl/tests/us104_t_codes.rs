@@ -119,7 +119,9 @@ const HITS: &[Hit] = &[
         marks: "actions",
     },
     Hit {
-        id: "E2001 end missing",
+        // Orchestrator, US-104 fix round (decision D, spec section 14): an
+        // absent `end` and an empty one give the same code, E2019.
+        id: "E2019 end missing",
         game: "nim",
         edits: &[
             (76, "-"),
@@ -130,7 +132,7 @@ const HITS: &[Hit] = &[
             (81, "-"),
             (82, "-"),
         ],
-        code: "E2001",
+        code: "E2019",
         line: 77,
         marks: "invariants",
     },

@@ -1822,7 +1822,7 @@ For a file without the new constructs, every new field has its empty value (`nul
 
 ## 14. Static validation
 
-US-104 implements these checks (D-6). Every check reports a code from section 15, a location, and help with a fix where one exists (D-7). Validation runs on the AST without params; checks that need param values run again at `new_game` (section 10.2). The checks of game creation (`E2014` for evaluated ranges and defaults, `E2028`, `E2032`, `E2033`, `E2034`) also run in validation, with the default params and once for every player count that `players` allows, so that `check` reports them before a game runs; the diagnostic then has the note `with default params and <n> players`. Validator and engine share one evaluator of constant expressions (`rs_dsl::consteval`). A name that cannot be resolved (`E2002` - `E2005`) switches off the analyses of the whole file (`E2017`, `E2018`, `W2102`), which would otherwise report its consequences.
+US-104 implements these checks (D-6). Every check reports a code from section 15, a location, and help with a fix where one exists (D-7). Validation runs on the AST without params; checks that need param values run again at `new_game` (section 10.2). The checks of game creation (`E2014` for evaluated ranges and defaults, `E2028`, `E2032`, `E2033`, `E2034`) also run in validation, with the default params and once for every player count that `players` allows, so that `check` reports them before a game runs; the diagnostic then has the note `with default params and <n> players`. Validator and engine share one evaluator of constant expressions (`rs_dsl::consteval`). A name that cannot be resolved (`E2002` - `E2005`) switches off the analyses of the whole file (`E2017`, `E2018`, `W2102`), which would otherwise report its consequences. An empty section written over two lines and an absent one have equal ASTs (section 13.2) and the formatter removes empty sections, so validation does not tell them apart: `actions` without any action is `E2001`, `end` without any condition is `E2019`, whether the section is written empty or missing; only the place and the wording of the diagnostic use the source.
 
 ### 14.1 Checks
 
@@ -1924,6 +1924,7 @@ The help texts are the typical `= help:` lines (US-004 format). Where the fix de
 | `E1039` | component pattern after the source zone | write the pattern before `from`: `move 2 train_card(red) from hand(actor) to discard` |
 | `E1040` | a statement that is only a name or a call | call a procedure with `do <name>`; change a counter with `=`, `+=` or `-=` |
 | `E1041` | `while`, `loop`, `break` or `continue` | loop over a finite set with `for x in 1 to N` and test the condition with `if` |
+| `E1042` | a construct of DSL 0 that this version of rulesmith does not read yet | rewrite this part without <construct>, or use a newer rulesmith; the note names the section of this spec. Until US-208 the parser reads the constructs of US-207 (`table`, `faces`, `procedures`, `do`, `when:`, `repeat:` and `otherwise:` in a step, patterns in `move`, `move <component> to`, filters and arguments before a comprehension, `turn_end`) only to report this code |
 
 ### 15.2 Validation (`E2xxx`, `W2xxx`)
 

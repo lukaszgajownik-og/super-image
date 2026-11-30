@@ -494,10 +494,17 @@ fn us104_help() {
     let dir = scratch("help");
     let r = run_in(&dir, &["check", "--help"]);
     let want = output(&block("### Pomoc polecenia", 0), "rulesmith check --help");
-    let want = want.replace(
-        "Options:\n",
-        "Options:\n      --ast           Print the AST as JSON when the file parses\n",
-    );
+    let want = want
+        .replace(
+            "Options:\n",
+            "Options:\n      --ast           Print the AST as JSON when the file parses\n",
+        )
+        // Orchestrator's decision 3 (stdin), named in the help since the
+        // fix round.
+        .replace(
+            "Rules file (.rsm), or a directory with exactly one",
+            "Rules file (.rsm), a directory with one, or - for stdin",
+        );
     assert_eq!(r.stdout, want);
     for line in r.stdout.lines() {
         assert!(line.chars().count() <= 80, "{line}");

@@ -105,10 +105,21 @@ impl Report {
     }
 }
 
+/// The note for a file with NUL bytes, which no text file has.
+const BINARY: &str = "the file looks binary, not a rules file";
+
 /// Checks the bytes of a `.rsm` file: UTF-8, header, syntax, validation.
 pub fn check_bytes(bytes: &[u8]) -> Report {
     match core::str::from_utf8(bytes) {
-        Ok(text) => check(text),
+        Ok(text) => {
+            let mut report = check(text);
+            if bytes.contains(&0)
+                && let Some(first) = report.diagnostics.first_mut()
+            {
+                first.details_mut().notes.push(BINARY.into());
+            }
+            report
+        }
         Err(e) => {
             let lossy = String::from_utf8_lossy(bytes);
             let text = lexer::normalize(&lossy);
@@ -126,7 +137,11 @@ pub fn check_bytes(bytes: &[u8]) -> Report {
             d.help = None;
             let d = d
                 .label(format!("byte 0x{bad:02X} is not UTF-8"))
-                .note("the file may be saved in another encoding, such as Windows-1250")
+                .note(if bytes.contains(&0) {
+                    BINARY
+                } else {
+                    "the file may be saved in another encoding, such as Windows-1250"
+                })
                 .help("save the file as UTF-8");
             failed_parse(d, &text)
         }
@@ -140,7 +155,10 @@ pub fn check(source: &str) -> Report {
         .and_then(|()| lexer::lex(&text))
         .and_then(parser::parse_tokens);
     match parsed {
-        Err(d) => failed_parse(fixes::present(d, &text), &text),
+        Err(d) => {
+            let had_bom = source.starts_with('\u{feff}');
+            failed_parse(fixes::present(d, &text, had_bom), &text)
+        }
         Ok(program) => {
             let mut diagnostics = validate::validate(&program, Some(&text));
             let truncated = arrange(&mut diagnostics);
@@ -231,11 +249,13 @@ fn merge(sorted: Vec<Diagnostic>) -> Vec<Diagnostic> {
         if d.related().is_empty() {
             continue;
         }
+        let first_line = d.span.line;
         let mut lines: Vec<u32> = d
             .related()
             .iter()
             .map(|s| s.line)
-            .filter(|l| *l > 0)
+            // The line of the diagnostic itself is in its quote already.
+            .filter(|l| *l > 0 && *l != first_line)
             .collect();
         lines.dedup();
         if lines.is_empty() {

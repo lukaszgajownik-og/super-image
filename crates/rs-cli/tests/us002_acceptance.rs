@@ -317,8 +317,10 @@ fn undetected(ws: &Mutable, test_target: &str, mutations: &[Mutation<'_>]) -> Ve
             // of rs-dsl's lib.rs does not compile. Both stop the gate before
             // any test runs, which is still a rejection.
             Err(t)
-                if t.contains("cyclic package dependency")
-                    || t.contains("an inner attribute is not permitted") => {}
+                if (name.starts_with("rs-dsl -> rs-cli")
+                    && t.contains("cyclic package dependency"))
+                    || (name.starts_with("rs-dsl: crate-level allow at the end")
+                        && t.contains("an inner attribute is not permitted")) => {}
             Err(t) if !t.contains("test result: FAILED") => missed.push(format!(
                 "{name}: the gate failed, but not in a test (build or setup error)\n{t}"
             )),

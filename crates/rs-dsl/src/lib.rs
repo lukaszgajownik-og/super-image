@@ -79,6 +79,7 @@ mod locate;
 mod parser;
 mod span;
 pub mod suggest;
+mod unsupported;
 mod validate;
 
 pub use ast::Program;

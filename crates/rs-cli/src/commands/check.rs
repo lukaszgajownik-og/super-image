@@ -40,7 +40,7 @@ pub fn args(cmd: Command) -> Command {
             .value_name("PATH")
             .value_parser(clap::value_parser!(OsString))
             .default_value(".")
-            .help("Rules file (.rsm), or a directory with exactly one"),
+            .help("Rules file (.rsm), a directory with one, or - for stdin"),
     )
     .arg(
         Arg::new(ID_AST)

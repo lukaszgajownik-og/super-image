@@ -171,6 +171,12 @@ fn cases() -> Vec<(Code, String)> {
                 ")".repeat(80)
             ),
         ),
+        // US-104: a construct of US-207 that this parser does not read yet.
+        (
+            Code::E1042,
+            "dsl 0\n\ncomponents {\n  ⟦table⟧ t(a: bool): int 0 to 1 {\n    false: 0\n    true: 1\n  }\n}\n"
+                .to_owned(),
+        ),
     ]
 }
 

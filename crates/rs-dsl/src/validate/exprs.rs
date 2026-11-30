@@ -402,6 +402,10 @@ impl Validator<'_> {
                 }
                 Ty::Int
             }
+            // Section 6.5: a zone is state, never a constant.
+            Some(Sym::Zone(_)) if sc.ctx == Ctx::Const => {
+                self.not_constant(span, "a zone changes during a game")
+            }
             Some(Sym::Zone(_)) => self.wrong_kind(
                 span,
                 format!("zone `{name}` is not a value"),
@@ -454,10 +458,14 @@ impl Validator<'_> {
         want: usize,
         span: Span,
         params: &str,
+        sc: &Scope,
     ) -> bool {
         if args.len() == want {
             return true;
         }
+        // The arguments are still read, so unknown names in them are
+        // reported too.
+        self.loose_args(args, sc);
         let noun = if want == 1 { "argument" } else { "arguments" };
         self.push(
             Diagnostic::new(
@@ -469,6 +477,25 @@ impl Validator<'_> {
             .help(format!("`{callee}` takes {params}")),
         );
         false
+    }
+
+    /// Reads the arguments of a call that is wrong in itself: a zone
+    /// instance stays a zone, anything else is an expression.
+    fn loose_args(&mut self, args: &[Expr], sc: &Scope) {
+        for a in args {
+            let zone_name = match a {
+                Expr::Name { name, .. } | Expr::Call { callee: name, .. } => {
+                    matches!(self.syms.get(name).map(|d| &d.sym), Some(Sym::Zone(_)))
+                        && sc.local(name).is_none()
+                }
+                _ => false,
+            };
+            if zone_name {
+                let _ = self.zone_expr(a, sc);
+            } else {
+                self.expr(a, sc);
+            }
+        }
     }
 
     fn call(&mut self, callee: &str, args: &[Expr], span: Span, sc: &Scope) -> Ty {
@@ -485,15 +512,31 @@ impl Validator<'_> {
             }
         }
         if sc.local(callee).is_some() {
+            self.loose_args(args, sc);
             return self.wrong_kind(
                 Validator::head(span, callee),
                 format!("local `{callee}` is not a function"),
                 "call a function, a counter with `per`, or a cell type",
             );
         }
+        // Predeclared values (section 3.7) are known names, not functions.
+        if matches!(callee, "turns" | "actor" | "player" | "players") {
+            self.loose_args(args, sc);
+            return self.wrong_kind(
+                Validator::head(span, callee),
+                format!("`{callee}` is not a function"),
+                "call a function, a counter with `per`, or a cell type",
+            );
+        }
+        if matches!(
+            callee,
+            "all" | "any" | "sum" | "neighbors" | "parallel" | "connected" | "longest_trail"
+        ) {
+            self.loose_args(args, sc);
+        }
         match callee {
             "count" => {
-                if self.arity(callee, args, 1, span, "a zone or a set")
+                if self.arity(callee, args, 1, span, "a zone or a set", sc)
                     && let Some(arg) = args.first()
                     && let ZoneLookup::NotZone = self.zone_expr(arg, sc)
                 {
@@ -502,7 +545,7 @@ impl Validator<'_> {
                 return Ty::Int;
             }
             "top" => {
-                if !self.arity(callee, args, 1, span, "an ordered zone") {
+                if !self.arity(callee, args, 1, span, "an ordered zone", sc) {
                     return Ty::Component(None);
                 }
                 return match args.first().map(|a| self.zone_expr(a, sc)) {
@@ -521,7 +564,7 @@ impl Validator<'_> {
                 };
             }
             "at" => {
-                if !self.arity(callee, args, 2, span, "a zone and a position") {
+                if !self.arity(callee, args, 2, span, "a zone and a position", sc) {
                     return Ty::Component(None);
                 }
                 let zone = args.first().map(|a| self.zone_expr(a, sc));
@@ -539,7 +582,7 @@ impl Validator<'_> {
                 };
             }
             "next" | "seat" => {
-                if self.arity(callee, args, 1, span, "a player")
+                if self.arity(callee, args, 1, span, "a player", sc)
                     && let Some(a) = args.first()
                 {
                     self.expect(a, sc, &Ty::Player);
@@ -551,7 +594,7 @@ impl Validator<'_> {
                 };
             }
             "min" | "max" => {
-                if self.arity(callee, args, 2, span, "two numbers") {
+                if self.arity(callee, args, 2, span, "two numbers", sc) {
                     for a in args {
                         self.expect(a, sc, &Ty::Int);
                     }
@@ -559,7 +602,7 @@ impl Validator<'_> {
                 return Ty::Int;
             }
             "adjacent" => {
-                if self.arity(callee, args, 2, span, "two nodes or two cells") {
+                if self.arity(callee, args, 2, span, "two nodes or two cells", sc) {
                     let types: Vec<Ty> = args.iter().map(|a| self.expr(a, sc)).collect();
                     if let (Some(a), Some(b)) = (types.first(), types.get(1)) {
                         if !matches!(a, Ty::Node(_) | Ty::Cell(_) | Ty::Error) {
@@ -616,7 +659,8 @@ impl Validator<'_> {
             Some(Sym::Counter(per)) => {
                 match per {
                     Some(per) => {
-                        if self.arity(callee, args, 1, span, &format!("a key of type `{per}`")) {
+                        if self.arity(callee, args, 1, span, &format!("a key of type `{per}`"), sc)
+                        {
                             let key = self.per_key_type(&per);
                             if let Some(a) = args.first() {
                                 self.expect(a, sc, &key);
@@ -638,7 +682,7 @@ impl Validator<'_> {
                 Ty::Int
             }
             Some(Sym::CellType(_)) => {
-                if self.arity(callee, args, 2, span, "two numbers") {
+                if self.arity(callee, args, 2, span, "two numbers", sc) {
                     for a in args {
                         self.expect(a, sc, &Ty::Int);
                     }
@@ -740,6 +784,20 @@ impl Validator<'_> {
             }
             _ => {
                 self.expr(body, &inner);
+                // A known name (declared, local or of the language) is not
+                // an unknown name: it is not a function of a comprehension.
+                let known = self.syms.contains_key(callee)
+                    || sc.local(callee).is_some()
+                    || PREDECLARED.contains(&callee)
+                    || matches!(callee, "players");
+                if known {
+                    self.used.insert(callee.to_owned());
+                    return self.wrong_kind(
+                        Validator::head(span, callee),
+                        format!("`{callee}` is not a function that takes a comprehension"),
+                        "use `all`, `any` or `sum`",
+                    );
+                }
                 let d = Diagnostic::new(
                     Code::E2002,
                     Validator::head(span, callee),
@@ -988,7 +1046,7 @@ impl Validator<'_> {
             }
             Expr::Call { callee, args, span } => {
                 if callee == "neighbors" {
-                    if self.arity(callee, args, 1, span.get(), "a node or a cell") {
+                    if self.arity(callee, args, 1, span.get(), "a node or a cell", sc) {
                         let ty = args.first().map(|a| self.expr(a, sc)).unwrap_or(Ty::Error);
                         return match ty {
                             Ty::Cell(_) => ty,
@@ -1007,7 +1065,7 @@ impl Validator<'_> {
                     return Ty::Error;
                 }
                 if callee == "parallel" {
-                    if self.arity(callee, args, 1, span.get(), "an edge") {
+                    if self.arity(callee, args, 1, span.get(), "an edge", sc) {
                         let ty = args.first().map(|a| self.expr(a, sc)).unwrap_or(Ty::Error);
                         return match ty {
                             Ty::Edge(_) | Ty::Error => ty,
