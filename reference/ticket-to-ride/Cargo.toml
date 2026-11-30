@@ -12,5 +12,9 @@ publish.workspace = true
 [dependencies]
 serde_json = { workspace = true }
 
+# Property tests of the tester (US-202); never reach the library.
+[dev-dependencies]
+proptest = { workspace = true }
+
 [lints]
 workspace = true
