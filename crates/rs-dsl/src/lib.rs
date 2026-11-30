@@ -25,6 +25,21 @@
 //! let error = rs_dsl::parse("dsl 1\n").unwrap_err();
 //! assert_eq!(error.code, rs_dsl::Code::E1001);
 //! ```
+//!
+//! # Formatting
+//!
+//! [`format`] writes the canonical text of section 3.10 for a [`Program`]:
+//! for an AST from [`parse`], `parse(format(p)) == p` (equality without
+//! spans, section 13.1) and formatting again changes nothing, so a file in
+//! canonical form comes back byte for byte. [`format_source`] parses and
+//! formats in one call.
+//!
+//! ```
+//! let messy = "dsl 0\nzones{zone taken{visibility:public}}\n";
+//! let text = rs_dsl::format_source(messy).unwrap();
+//! assert_eq!(text, "dsl 0\n\nzones {\n  zone taken { visibility: public }\n}\n");
+//! assert_eq!(rs_dsl::format_source(&text).unwrap(), text);
+//! ```
 
 #![forbid(unsafe_code)]
 // N-8: production code of a core crate must not panic. Tests may.
@@ -55,12 +70,14 @@
 
 pub mod ast;
 mod diagnostic;
+mod format;
 mod lexer;
 mod parser;
 mod span;
 
 pub use ast::Program;
 pub use diagnostic::{Code, Diagnostic};
+pub use format::{MAX_WIDTH, format, format_source};
 pub use parser::MAX_DEPTH;
 pub use span::Span;
 
