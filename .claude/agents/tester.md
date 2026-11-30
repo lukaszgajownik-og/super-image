@@ -34,6 +34,9 @@ Jeden z dwóch trybów:
 
 ## Tryb kamienia
 
+CI na GitHubie sprawdzasz przez `gh api` (REST), np. `gh api repos/lukaszgajownik-og/super-image/actions/runs -X GET -f branch=<gałąź> -f per_page=5` i `gh api repos/lukaszgajownik-og/super-image/actions/runs/<id>/jobs`. Narzędzia `mcp__github__*` i porcelana `gh` (`gh run`, `gh pr`) nie działają.
+
+
 Uruchom dokładnie to, co mówi kryterium kamienia w `docs/roadmap.md` (np. 10 000 losowych partii Nim i Wojny, test różnicowy na 1 000 000 partii, drabinka botów). Podaj liczby, czas i sprzęt (liczba rdzeni). Długie przebiegi uruchamiaj w trybie release. Gdy przebieg nie mieści się w rozsądnym czasie na tej maszynie, uruchom go na mniejszej próbie, przelicz i napisz wprost, co zostało zmierzone, a co ekstrapolowane.
 
 Wynik zapisz w `docs/reports/Mx-criterion.md` (kryterium, polecenie, liczby, czas, sprzęt, werdykt) i zacommituj na gałęzi `mx-criterion` od gałęzi kamienia. Nie pushuj. Z tego pliku korzysta Reporter.

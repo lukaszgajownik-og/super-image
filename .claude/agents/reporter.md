@@ -21,7 +21,7 @@ Nie zmieniasz kodu ani testów. Piszesz tylko pliki w `docs/reports/`.
 4. `docs/reports/Mx-criterion.md`: wynik Testera w trybie kamienia (liczby, czas, sprzęt).
 5. `git log --oneline <baza>..<gałąź>` i `git diff --stat <baza>...<gałąź>`.
 6. Kod i testy na gałęzi kamienia.
-7. CI na GitHubie dla ostatniego commita gałęzi kamienia: użyj narzędzi GitHub MCP (`mcp__github__actions_list`, `mcp__github__actions_get`; załaduj je przez ToolSearch, jeśli nie są widoczne). Repozytorium: `lukaszgajownik-og/super-image`. Gdy nie masz dostępu, napisz to w raporcie zamiast zgadywać.
+7. CI na GitHubie dla ostatniego commita gałęzi kamienia: użyj `gh api` (REST), np. `gh api repos/lukaszgajownik-og/super-image/actions/runs -X GET -f branch=<gałąź> -f per_page=5` i `gh api repos/lukaszgajownik-og/super-image/actions/runs/<id>/jobs`, albo `gh api repos/lukaszgajownik-og/super-image/commits/<sha>/check-runs`. Narzędzia `mcp__github__*` i porcelana `gh` (`gh run`, `gh pr`) nie działają. Repozytorium: `lukaszgajownik-og/super-image`. Gdy nie masz dostępu, napisz to w raporcie zamiast zgadywać.
 
 ## Pomiary, które robisz sam
 
