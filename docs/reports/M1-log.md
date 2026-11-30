@@ -25,3 +25,13 @@ Wpisy dopisuje orkiestrator przy każdym merge'u story. Źródło dla raportu Re
 - Pomiary: najgłębsza konstrukcja na 20 poziomach zużywa 339 KiB stosu w debug, JSON najwyżej 81 poziomów (limit 128). Nim 5 poziomów, Wojna 6, szkic US-207 najwyżej 11.
 - Zmiany w specyfikacji: §3.3, §3.5 (rozstrzygnięcia kodów), §4.4 (liczenie poziomów), §13.1 (Depth, kontrakt czytnika JSON), §13.3 (krawędzie jako węzły z trivia).
 - Przekazane dalej: `NEEDS_US208` w `spec_corpus.rs` (41 wejść ze składnią US-207, które rs-dsl dziś odrzuca) — do opróżnienia w US-208; parser zwraca tylko pierwszy błąd (US-104 ok, bo wiele błędów daje walidacja); nazwy na listach bez spanów (US-104).
+
+## US-103 Formatter
+
+- Commity: `062f8ae`, `8ff71cc` (implementacja), `17378fb`, `0de6ed3` (testy testera), `0dffdc3` (runda poprawek).
+- Produkt: `rs_dsl::format`, `format_source`, `MAX_WIDTH = 100`; drzewo układu z regułami §3.10. Nim i Wojna były już kanoniczne i wracają bajt w bajt.
+- Zmiany specyfikacji: wyrażeń się nie łamie (linia może mieć ponad 100 kolumn), puste `cost`/`effect`/`final` zostają (AST odróżnia `[]` od `null`), liczby od 1_000 grupowane `_`, element z trivia nie jest usuwany; `///` za kodem w tej samej linii to E1031 (§3.4), końcowe `\r` nie należy do tekstu komentarza (§3.1, §13.1), pusty `require` bez trivia nie liczy się jako pierwszy element dla `blank_line_before` (§13.1).
+- Review: CHANGES (1 major: `///` za kodem — formatter z poprawnego pliku robił plik niepoprawny albo po cichu zmieniał `doc`; 1 minor). Potwierdzenie po poprawkach wykonał orkiestrator (worktree reviewera usunięty przy sprzątaniu dysku): testy `us103_*` i `us103_t_*` zielone, sonda z przypadkami reviewera daje E1031, komentarz z `\r` przechodzi round-trip.
+- Testy: FAIL w pierwszej rundzie (generator testera tylko ze specyfikacji, 40 000 wygenerowanych i 40 000 zmutowanych plików): 3 klasy łamiące `parse(format(x)) == parse(x)` — `///` za kodem, komentarz kończący się `\r`, pusta linia po usuniętym pustym `require`. Po poprawkach wszystkie testy testera przechodzą bez zmian w nich.
+- Rundy poprawek: 1.
+- Przekazane dalej (US-208): buildery formattera dla konstrukcji US-207 (`when`/`repeat`/`otherwise`, wzorce `move`, `move_one`, `do`, argumenty i filtr comprehension, `faces`, tabele, krawędzie z polami — prymitywy układu już są), rozszerzenie generatorów `us103_props.rs` i `gen103.rs`.
