@@ -510,8 +510,10 @@ fn us104_codes_are_rows_of_section_15_2() {
         let us208 = [
             "E2040", "E2041", "E2042", "E2043", "E2044", "E2045", "E2046", "E2047",
         ];
+        // Instance limits checked by the engine in `new_game` (US-106).
+        let engine = ["E2048", "E2049"];
         assert!(
-            known || us208.contains(&code.as_str()),
+            known || us208.contains(&code.as_str()) || engine.contains(&code.as_str()),
             "{code} is not in the crate"
         );
     }
