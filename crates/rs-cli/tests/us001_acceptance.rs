@@ -157,6 +157,10 @@ fn workspace_has_all_nine_crates_from_prd_under_crates_dir() {
     let mut members = BTreeSet::new();
     for line in stdout.lines().filter(|l| !l.trim().is_empty()) {
         let name = line.split_whitespace().next().unwrap_or_default();
+        // US-202: reference implementations live in reference/<game>/.
+        if line.contains(&format!("({}", root.join("reference").display())) {
+            continue;
+        }
         members.insert(name.to_owned());
         let expected_dir = root.join("crates").join(name);
         assert!(
@@ -455,6 +459,9 @@ fn scratch_core(tag: &str, crate_name: &str, injected: &str) -> PathBuf {
             }
         }
     }
+    // Workspace members outside crates/ (US-202): the root manifest names
+    // them, so the copy needs them to load.
+    copy_dir(&root.join("reference"), &scratch.join("reference"));
     let lib = scratch.join("crates").join(crate_name).join("src/lib.rs");
     let mut code = read(&lib);
     code.push_str("\n// US-001 probe injected by the acceptance test\n");

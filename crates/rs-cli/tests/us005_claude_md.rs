@@ -13,7 +13,7 @@ mod common;
 
 use std::path::Path;
 
-use common::{boundaries, read, repo_root};
+use common::{boundaries, read, reference_members, repo_root};
 
 const CLAUDE_MD: &str = "CLAUDE.md";
 const PR_TEMPLATE: &str = ".github/pull_request_template.md";
@@ -256,7 +256,19 @@ fn us005_link_targets_parses_inline_links() {
 fn us005_claude_md_matches_the_workspace_layout() {
     let text = read_rel(CLAUDE_MD);
     let b = boundaries();
-    for name in b.core.iter().chain(&b.non_core) {
+    // Reference implementations (US-202) are described by the `reference/`
+    // row, not as crates/ members.
+    let reference = reference_members();
+    assert!(
+        reference.is_empty() || text.contains("`reference/`"),
+        "{CLAUDE_MD} does not describe reference/"
+    );
+    for name in b
+        .core
+        .iter()
+        .chain(&b.non_core)
+        .filter(|n| !reference.contains(*n))
+    {
         assert!(
             text.contains(&format!("`crates/{name}`")),
             "{CLAUDE_MD} does not describe workspace member `crates/{name}`"

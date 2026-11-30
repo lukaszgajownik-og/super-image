@@ -71,6 +71,33 @@ pub fn metadata() -> &'static Value {
     METADATA.get_or_init(|| metadata_of(&repo_root(), false))
 }
 
+/// Workspace members that are reference implementations of games
+/// (US-202): their manifest is `reference/<game>/Cargo.toml`. They are not
+/// among the nine crates of the PRD and must be non-core.
+pub fn reference_members() -> std::collections::BTreeSet<String> {
+    let m = metadata();
+    let root = Path::new(m["workspace_root"].as_str().expect("workspace_root"));
+    let members: Vec<&str> = m["workspace_members"]
+        .as_array()
+        .expect("workspace_members")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    m["packages"]
+        .as_array()
+        .expect("packages")
+        .iter()
+        .filter(|p| p["id"].as_str().is_some_and(|id| members.contains(&id)))
+        .filter(|p| {
+            p["manifest_path"]
+                .as_str()
+                .and_then(|m| Path::new(m).strip_prefix(root).ok())
+                .is_some_and(|rel| rel.starts_with("reference"))
+        })
+        .filter_map(|p| p["name"].as_str().map(str::to_owned))
+        .collect()
+}
+
 /// `[workspace.metadata.rulesmith]` from the root Cargo.toml: the single
 /// place that says which crates are core and what they may depend on.
 #[derive(Debug, Clone)]
@@ -162,11 +189,17 @@ pub fn scratch_workspace(tag: &str, crates: &[String]) -> PathBuf {
             fs::copy(root.join(f), scratch.join(f)).expect("copy root file");
         }
     }
-    for name in crates {
+    // Members in reference/ (US-202) are copied below with the whole
+    // reference/ tree; every other name must be a crate in crates/.
+    let reference = reference_members();
+    for name in crates.iter().filter(|n| !reference.contains(*n)) {
         copy_dir(
             &root.join("crates").join(name),
             &scratch.join("crates").join(name),
         );
     }
+    // The root manifest names the members in reference/, so the copy needs
+    // them to load.
+    copy_dir(&root.join("reference"), &scratch.join("reference"));
     scratch
 }

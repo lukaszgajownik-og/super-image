@@ -172,6 +172,8 @@ fn scratch_workspace(tag: &str) -> PathBuf {
         fs::copy(root.join(f), dir.join(f)).expect("copy root file");
     }
     copy_tree(&root.join("crates"), &dir.join("crates"));
+    // Workspace members outside crates/ (US-202).
+    copy_tree(&root.join("reference"), &dir.join("reference"));
     dir
 }
 
@@ -955,8 +957,8 @@ fn ci_rejects_boundary_config_out_of_sync_with_workspace_members() {
                 write(&dir.join("src/lib.rs"), "");
                 replace_once(
                     &ws.root_manifest(),
-                    "members = [\"crates/*\"]",
-                    "members = [\"crates/*\", \"tools/x\"]",
+                    "members = [\"crates/*\"",
+                    "members = [\"crates/*\", \"tools/x\"",
                 );
             }),
         ),
@@ -965,8 +967,8 @@ fn ci_rejects_boundary_config_out_of_sync_with_workspace_members() {
             Box::new(|ws: &Mutable| {
                 replace_once(
                     &ws.root_manifest(),
-                    "members = [\"crates/*\"]",
-                    "members = [\"crates/*\"]\nexclude = [\"crates/rs-goals\"]",
+                    "resolver = \"3\"",
+                    "resolver = \"3\"\nexclude = [\"crates/rs-goals\"]",
                 );
             }),
         ),

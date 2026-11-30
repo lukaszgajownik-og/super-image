@@ -651,6 +651,14 @@ name = "rs-goals"
 version = "0.1.0"
 
 [[package]]
+name = "rs-reference-ttr"
+version = "0.1.0"
+dependencies = [
+ "proptest",
+ "serde_json",
+]
+
+[[package]]
 name = "rs-report"
 version = "0.1.0"
 
