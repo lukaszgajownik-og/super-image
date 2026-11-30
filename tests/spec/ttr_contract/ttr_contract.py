@@ -158,7 +158,7 @@ class Game:
             if second and f == "locomotive":
                 continue
             if self.has_face(self.market, f):
-                out.append(("draw_face_up", {"card": f}))
+                out.append(("draw_face_up", {"face": f}))
         if self.deck or self.discard:
             out.append(("draw_from_deck", {}))
         if second:
@@ -170,7 +170,7 @@ class Game:
             for f in FACES:
                 for k in range(0, 7):
                     if self.claim_ok(p, r, f, k, cnt):
-                        out.append(("claim_route", {"route": r["id"], "card": f, "locomotives": k}))
+                        out.append(("claim_route", {"route": r["id"], "face": f, "locomotives": k}))
         if self.tdeck:
             out.append(("draw_tickets", {}))
         if not out:
@@ -185,9 +185,9 @@ class Game:
         if name != "pass":
             self.passes = 0
         if name == "draw_face_up":
-            self.take_face(self.market, self.hand[p], a["card"], 1)
+            self.take_face(self.market, self.hand[p], a["face"], 1)
             self.refill_market()
-            if self.step == "main" and a["card"] != "locomotive" and self.can_second():
+            if self.step == "main" and a["face"] != "locomotive" and self.can_second():
                 self.step, end = "second_draw", False
         elif name == "draw_from_deck":
             self.draw_one(self.hand[p])
@@ -195,7 +195,7 @@ class Game:
                 self.step, end = "second_draw", False
         elif name == "claim_route":
             r = ROUTES[RIDX[a["route"]]]
-            L, k, f = r["length"], a["locomotives"], a["card"]
+            L, k, f = r["length"], a["locomotives"], a["face"]
             if f != "locomotive":
                 self.take_face(self.hand[p], self.discard, f, L - k)
             self.take_face(self.hand[p], self.discard, "locomotive", k)

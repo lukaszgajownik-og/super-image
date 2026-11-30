@@ -127,15 +127,19 @@ Kontrakt dopowiada §16 specyfikacji. Wszystko, co tu nie jest ustalone, a wpły
 
 | Dziedzina | Wartości w kolejności kanonicznej |
 |---|---|
-| `color` | `black`, `blue`, `green`, `orange`, `pink`, `red`, `white`, `yellow` (8, alfabetycznie) |
-| `card_face` | 8 wartości `color`, potem `locomotive` (9) |
-| `route_color` | 8 wartości `color`, potem `gray` (9) |
+| `color` | `black`, `blue`, `green`, `orange`, `pink`, `red`, `white`, `yellow`, `locomotive`, `gray` (10): 8 barw alfabetycznie, potem `locomotive`, potem `gray` |
+| `card_face` | 8 barw, potem `locomotive` (9): twarze kart, które istnieją |
+| `route_color` | 8 barw, potem `gray` (9): barwy odcinków |
 | `city` | 36 miast z §2.2 |
 | `route` | 100 odcinków z §2.2 |
 | `ticket` | 30 biletów z §2.2 |
 | `player` | miejsca 1..n, n od 2 do 5 |
 
 Nazwy dziedzin są robocze. Normatywne są **wartości** (napisy w JSON-ie akcji, §12.1 specyfikacji) i **kolejność**.
+
+**Dziedzina parametru `face` (rozstrzygnięcie orkiestratora 7).** W DSL wartość enuma należy do jednego enuma (§6.1 specyfikacji), a twarze kart i barwy odcinków mają wspólne wartości. Dlatego parametr `face` akcji `draw_face_up` i `claim_route` ma dziedzinę `color` z 10 wartościami w tej kolejności: `black`, `blue`, `green`, `orange`, `pink`, `red`, `white`, `yellow`, `locomotive`, `gray`. W tej kolejności idą kandydaci. `gray` nie jest twarzą żadnej karty (0 kopii), więc kandydat z `face: gray` nigdy nie jest legalny: rynek nie zawiera szarej karty, a ręka nie ma szarych kart do zapłaty. Lista **legalnych** akcji i jej kolejność są więc identyczne jak przy dziedzinie `card_face` z 9 wartościami (sprawdzone na wszystkich partiach z §5.2: 4459 kroków decyzyjnych, te same listy). Implementacja referencyjna może przeglądać 9 albo 10 wartości; normatywna jest lista legalnych akcji. Ważne tylko, żeby `locomotive` szła po barwach, a `gray` (jeśli w ogóle) na końcu.
+
+**Nazwy w DSL.** Parametr `route` akcji `claim_route` zostaje. Typ krawędzi w DSL nie może się wtedy nazywać `route`, bo nazwa lokalna nie może być równa nazwie globalnej (`E2007`, §6.2 specyfikacji): US-201 nazywa go inaczej (np. `track`). Wartości (identyfikatory odcinków) się nie zmieniają. Parametr karty nazywa się `face`, nie `card`, bo `card` jest słowem kluczowym DSL (`E1018`).
 
 `route_points(L)`: 1→1, 2→2, 3→4, 4→7, 5→10, 6→15.
 
@@ -240,8 +244,8 @@ Przejścia po akcji:
 | Akcja w kroku | Następnie |
 |---|---|
 | `keep_tickets` w `choose_tickets` | koniec tury |
-| `draw_face_up(card: locomotive)` w `main` | koniec tury |
-| `draw_face_up(card: c)`, `c` ≠ `locomotive`, w `main` | `second_draw`, jeśli `can_draw_second()` po wykonaniu akcji; inaczej koniec tury |
+| `draw_face_up(face: locomotive)` w `main` | koniec tury |
+| `draw_face_up(face: c)`, `c` ≠ `locomotive`, w `main` | `second_draw`, jeśli `can_draw_second()` po wykonaniu akcji; inaczej koniec tury |
 | `draw_from_deck` w `main` | `second_draw`, jeśli `can_draw_second()` po wykonaniu akcji; inaczej koniec tury |
 | `claim_route` w `main` | koniec tury |
 | `draw_tickets` w `main` | `choose_tickets` (ta sama tura) |
@@ -263,22 +267,22 @@ Format akcji jak w §12.1 specyfikacji. Parametry w podanej kolejności; kolejno
 
 | Akcja | Parametry i dziedziny | Liczba kandydatów |
 |---|---|---|
-| `draw_face_up` | `card: card_face` | 9 |
+| `draw_face_up` | `face: color` | 10 (`gray` nigdy legalny) |
 | `draw_from_deck` | brak | 1 |
-| `claim_route` | `route: route`, `card: card_face`, `locomotives: int 0 to 6` | 100 × 9 × 7 = 6300 |
+| `claim_route` | `route: route`, `face: color`, `locomotives: int 0 to 6` | 100 × 10 × 7 = 7000 (`face: gray` nigdy legalny) |
 | `draw_tickets` | brak | 1 |
 | `keep_tickets` | `keep_1: bool`, `keep_2: bool`, `keep_3: bool` | 8 |
 | `pass` | brak | 1 |
 
-Przykład w JSON-ie: `{"player": 2, "action": "claim_route", "args": {"route": "boston_new_york_2", "card": "yellow", "locomotives": 0}}`; forma tekstowa: `claim_route(route: boston_new_york_2, card: yellow, locomotives: 0)`.
+Przykład w JSON-ie: `{"player": 2, "action": "claim_route", "args": {"route": "boston_new_york_2", "face": "yellow", "locomotives": 0}}`; forma tekstowa: `claim_route(route: boston_new_york_2, face: yellow, locomotives: 0)`.
 
 Poniżej `p` to wykonujący akcję gracz (`actor`). „Ma k kart twarzy f” znaczy: w `hand(p)` leży co najmniej k kart o twarzy f.
 
-#### `draw_face_up(card)`
+#### `draw_face_up(face)`
 
-- W `main` legalna, gdy `market` zawiera kartę twarzy `card`.
-- W `second_draw` legalna, gdy `card` ≠ `locomotive` i `market` zawiera kartę twarzy `card`.
-- Efekt: przenieś kartę twarzy `card` (najmniejsze id) z `market` do `hand(p)`; `refill_market()`; `passes = 0`.
+- W `main` legalna, gdy `market` zawiera kartę twarzy `face`.
+- W `second_draw` legalna, gdy `face` ≠ `locomotive` i `market` zawiera kartę twarzy `face`.
+- Efekt: przenieś kartę twarzy `face` (najmniejsze id) z `market` do `hand(p)`; `refill_market()`; `passes = 0`.
 
 #### `draw_from_deck`
 
@@ -286,7 +290,7 @@ Poniżej `p` to wykonujący akcję gracz (`actor`). „Ma k kart twarzy f” zna
 - Efekt: `draw_one(hand(p))`; `passes = 0`.
 - Nie wywołuje `refill_market()`.
 
-#### `claim_route(route, card, locomotives)`
+#### `claim_route(route, face, locomotives)`
 
 Niech `L` to długość odcinka, `c` jego barwa (`route_color`), `k = locomotives`, `t` odcinek bliźniaczy (`twin`) albo brak. Kandydat jest legalny, gdy wszystkie warunki są spełnione:
 
@@ -294,14 +298,14 @@ Niech `L` to długość odcinka, `c` jego barwa (`route_color`), `k = locomotive
 2. Jeśli `t` istnieje: przy n ≤ 3 `claimed_by(t) == 0`; przy n ≥ 4 `claimed_by(t) != p`.
 3. `trains_left(p) >= L`.
 4. `k <= L`.
-5. Jeśli `card == locomotive`: `k == L` (zapłata samymi lokomotywami). Jeśli `card` jest barwą: `k < L` oraz (`c == gray` albo `c == card`) oraz gracz ma `L − k` kart twarzy `card`.
+5. Jeśli `face == locomotive`: `k == L` (zapłata samymi lokomotywami). Jeśli `face` jest barwą: `k < L` oraz (`c == gray` albo `c == face`) oraz gracz ma `L − k` kart twarzy `face`. (`face == gray` nie spełnia tego warunku, bo nie ma szarych kart.)
 6. Gracz ma `k` lokomotyw.
 
 Dzięki warunkowi 5 każdy sposób zapłaty (multizbiór kart) ma dokładnie jednego kandydata: brak dublujących się akcji.
 
 Efekt:
 
-1. Jeśli `card` jest barwą: przenieś `L − k` kart twarzy `card` z `hand(p)` do `discard`.
+1. Jeśli `face` jest barwą: przenieś `L − k` kart twarzy `face` z `hand(p)` do `discard`.
 2. Przenieś `k` lokomotyw z `hand(p)` do `discard`.
 3. `trains_left(p) -= L`; `claimed_by(route) = p`; `score(p) += route_points(L)`.
 4. `refill_market()` (rynek mógł być niepełny, a odrzucone właśnie urosły).
@@ -330,9 +334,9 @@ Przykład: w turze otwierającej (m = 3, `min_keep` = 2) legalne są w tej kolej
 
 Jak w §10.3 specyfikacji: akcje w kolejności listy kroku (§3.6), w ramach akcji kandydaci w kolejności iloczynu dziedzin, z listy zostają legalni. Dla `main`:
 
-1. `draw_face_up` dla twarzy `black` … `yellow`, `locomotive`;
+1. `draw_face_up` dla twarzy `black` … `yellow`, `locomotive` (`gray` nigdy legalny);
 2. `draw_from_deck`;
-3. `claim_route` po trasach w kolejności §2.2, w ramach trasy po `card` (`black` … `yellow`, `locomotive`), w ramach tego po `locomotives` od 0 do 6;
+3. `claim_route` po trasach w kolejności §2.2, w ramach trasy po `face` (`black` … `yellow`, `locomotive`; `gray` nigdy legalny), w ramach tego po `locomotives` od 0 do 6;
 4. `draw_tickets`;
 5. `pass`.
 
@@ -349,7 +353,7 @@ Po każdej akcji, po przejściu kroku i ewentualnym końcu tury (§3.6), sprawdz
 | 3 | `turn_limit` | `turns >= max_turns` | punktacja końcowa |
 
 - Ostatnia runda: gracz, który skończył turę z ≤ 2 wagonami, ustawia `end_turn` na `turns + n`. Potem gra jeszcze n tur: n − 1 pozostałych graczy i on sam. Gracz, który w ostatniej rundzie też zejdzie do ≤ 2 wagonów, niczego nie zmienia.
-- Warunki zależą od `turns` i `passes`, które zmieniają się tylko na końcu tury, więc w praktyce gra kończy się zawsze na końcu tury. W szczególności `pending` jest wtedy pusta u wszystkich.
+- Warunki zależą od `turns` i `passes`, które zmieniają się tylko na końcu tury, więc w praktyce gra kończy się zawsze na końcu tury. W szczególności `pending` gracza, którego tura właśnie się skończyła, jest wtedy pusta; u wszystkich graczy jest pusta, gdy partia kończy się po turach otwierających (zawsze przy domyślnym `max_turns`). Przy `max_turns < n` warunek `turn_limit` może zakończyć partię w turach otwierających, zanim kolejni gracze wybiorą bilety: ich `pending` nie jest wtedy pusta.
 - `max_turns` to parametr gry: `int 1 to 100_000`, domyślnie `1_000` (h). Liczy wszystkie tury, także otwierające. Test różnicowy używa wartości domyślnej.
 - Wynik (§12.3 specyfikacji): `condition` to nazwa z tabeli, `key` = `null`.
 
@@ -388,7 +392,7 @@ Bilety pozostałych graczy zostają ukryte także po końcu gry; ich skutek wida
 ### 3.11 Limity (h)
 
 - `max_turns` = 1000 (parametr), bezpiecznik, którego losowe partie nie osiągają: partie botów losowych kończą się po 100–230 turach (część 5).
-- Największa lista legalnych akcji w kroku `main` to kilkaset, a przy graczu zbierającym karty ponad 1000 kandydatów `claim_route` (sprawdzone: 1056). Dziedzina `claim_route` (6300) mieści się w limicie 65 536 (§7.9 specyfikacji).
+- Największa lista legalnych akcji w kroku `main` to kilkaset, a przy graczu zbierającym karty ponad 1000 kandydatów `claim_route` (sprawdzone: 1056). Dziedzina `claim_route` (7000) mieści się w limicie 65 536 (§7.9 specyfikacji).
 - Jedna akcja wykonuje najwyżej: 4 wypełnienia rynku po ≤ 5 dobrań, każde dobranie z co najwyżej jednym tasowaniem ≤ 110 kart. W jednej akcji tasowanie może nastąpić więcej niż raz (patrz §4, pkt 10).
 
 ### 3.12 Co porównuje test różnicowy
@@ -410,9 +414,9 @@ Co z tego opisu DSL v0 jeszcze nie wyraża albo wyraża tylko obejściem. Punkt 
 | 1 | **Przebieg tury zależny od akcji.** Następny krok wynika z wykonanej akcji i warunku (`second_draw` tylko po dobraniu nie-lokomotywy i przy `can_draw_second()`; `choose_tickets` po `draw_tickets`); tura kończy się po 1 albo 2 krokach. v0 ma stałą listę kroków i nie pomija kroków. | §3.6 | brak (wymuszony `pass` w kroku zawyżałby metrykę ruchów wymuszonych) | UX 1, §18 „Passing or skipping steps” |
 | 2 | **Tura otwierająca.** Pierwsze n tur składa się tylko z `choose_tickets` z `min_keep = 2`. | §3.6, §3.7 | warunek `turns < count(players)` w `require` jest w v0; samo pominięcie `main` wymaga pkt 1 | nowe |
 | 3 | **Wzorce komponentów.** Zapłata kartami jednej barwy z ręki nieuporządkowanej, branie karty danej twarzy z rynku, liczenie kart twarzy w strefie (`count` z filtrem). W v0 `move N` z nieuporządkowanej strefy z rozróżnialnymi kartami to `E2015`. | §3.4, §3.7 | brak | UX 2, §18 „Component patterns” |
-| 4 | **Nierówna liczba kopii.** 12 kart na barwę i 14 lokomotyw. Albo dwa rodzaje (`train_card(color)` i żeton lokomotywy), albo `copies` zależne od wartości pola. Kolejność id z §3.2 (barwy przed lokomotywami) musi się zgadzać. | §3.2 | dwa rodzaje działają w v0, ale wtedy parametr `card: card_face` wskazuje albo barwę, albo inny rodzaj: potrzebne odwzorowanie twarzy na wzorzec (pkt 3) | UX 2, §18 „Wild cards” |
+| 4 | **Nierówna liczba kopii.** 12 kart na barwę i 14 lokomotyw. Albo dwa rodzaje (`train_card(color)` i żeton lokomotywy), albo `copies` zależne od wartości pola. Kolejność id z §3.2 (barwy przed lokomotywami) musi się zgadzać. | §3.2 | dwa rodzaje działają w v0, ale wtedy parametr `face: card_face` wskazuje albo barwę, albo inny rodzaj: potrzebne odwzorowanie twarzy na wzorzec (pkt 3) | UX 2, §18 „Wild cards” |
 | 5 | **Dziedzina `card_face` z wartością `locomotive`.** Wartość enuma `locomotive` i rodzaj komponentu `locomotive` kolidują w jednej przestrzeni nazw (`E2006`). Napis `locomotive` w akcji jest normatywny, nazwa rodzaju nie. | §3.1 | zmienić nazwę rodzaju (np. `locomotive_card`) | nowe |
-| 6 | **Wybór sposobu zapłaty i karty dzikie.** Parametry `card` i `locomotives` z warunkami 4–6 z §3.7. | §3.7 | wyrażalne, jeśli są pkt 3 i 4 | §18 „Wild cards” |
+| 6 | **Wybór sposobu zapłaty i karty dzikie.** Parametry `face` i `locomotives` z warunkami 4–6 z §3.7. | §3.7 | wyrażalne, jeśli są pkt 3 i 4 | §18 „Wild cards” |
 | 7 | **Wybór podzbioru biletów.** Trzy parametry `bool` po pozycjach w `pending`; potrzebny dostęp do i-tego komponentu strefy nieuporządkowanej (w kolejności id) i przeniesienie go. | §3.7 | brak (nie ma indeksowania stref) | UX 4 |
 | 8 | **Oddanie biletów pod spód w kolejności id.** `move ... to bottom of ticket_deck` jest w v0, ale wybór, które bilety, wymaga pkt 7. | §3.7 | zależy od pkt 7 | nowe |
 | 9 | **Nazwane bloki instrukcji.** `draw_one`, `fill_market`, `refill_market` są potrzebne w przygotowaniu, `draw_face_up` (w dwóch krokach), `draw_from_deck` i `claim_route`. Bez nazwanych bloków ten sam kod w 4–5 miejscach. | §3.4 | kopiowanie bloków (działa, ale łamie „jeden zapis jednej rzeczy”) | UX 6, §18 „market that refills” |
@@ -453,7 +457,7 @@ n = 2, ziarno 42:
 | `ticket_deck` | 24 bilety; wierzch: `los_angeles_new_york`, `phoenix_portland`, `chicago_los_angeles` |
 | legalne akcje miejsca 1 | `keep_tickets(keep_1: false, keep_2: true, keep_3: true)`, `keep_tickets(keep_1: true, keep_2: false, keep_3: true)`, `keep_tickets(keep_1: true, keep_2: true, keep_3: false)`, `keep_tickets(keep_1: true, keep_2: true, keep_3: true)` |
 
-Dalej: miejsce 1 wybiera pierwszą legalną akcję, miejsce 2 ostatnią. W pierwszej turze `main` miejsce 1 ma 123 legalne akcje; pierwsze to `draw_face_up(card: green)`, `draw_face_up(card: orange)`, `draw_face_up(card: red)`, `draw_face_up(card: white)`, `draw_from_deck`, `claim_route(route: atlanta_charleston, card: black, locomotives: 1)`, `claim_route(route: atlanta_charleston, card: orange, locomotives: 1)`, `claim_route(route: atlanta_charleston, card: yellow, locomotives: 1)`, `claim_route(route: atlanta_nashville, card: black, locomotives: 0)`, …, `claim_route(route: atlanta_nashville, card: locomotive, locomotives: 1)`; ostatnie to `claim_route(route: seattle_vancouver_2, card: yellow, locomotives: 0)`, `claim_route(route: seattle_vancouver_2, card: locomotive, locomotives: 1)`, `draw_tickets`.
+Dalej: miejsce 1 wybiera pierwszą legalną akcję, miejsce 2 ostatnią. W pierwszej turze `main` miejsce 1 ma 123 legalne akcje; pierwsze to `draw_face_up(face: green)`, `draw_face_up(face: orange)`, `draw_face_up(face: red)`, `draw_face_up(face: white)`, `draw_from_deck`, `claim_route(route: atlanta_charleston, face: black, locomotives: 1)`, `claim_route(route: atlanta_charleston, face: orange, locomotives: 1)`, `claim_route(route: atlanta_charleston, face: yellow, locomotives: 1)`, `claim_route(route: atlanta_nashville, face: black, locomotives: 0)`, …, `claim_route(route: atlanta_nashville, face: locomotive, locomotives: 1)`; ostatnie to `claim_route(route: seattle_vancouver_2, face: yellow, locomotives: 0)`, `claim_route(route: seattle_vancouver_2, face: locomotive, locomotives: 1)`, `draw_tickets`.
 
 Inne przygotowania (rynek; `hand(1)`; `pending(1)`):
 
@@ -693,3 +697,4 @@ Kolejność kanoniczna biletów; id komponentu z §3.2.
 4. Braki DSL v0 z części 4 rozwiązuje nowa story US-207 (specyfikacja) i US-208 (implementacja), przed US-201.
 5. Dane mapy spisano bez egzemplarza gry. Przed publikacją czegokolwiek autor porównuje je z oryginałem; do tego czasu wewnętrzna spójność danych jest ważniejsza niż zgodność z oryginałem.
 6. Skrypty, którymi policzono wektory kontrolne, są w `tests/spec/ttr_contract/` (zakaz czytania dla sesji US-202).
+7. Parametr karty w `draw_face_up` i `claim_route` nazywa się `face`, nie `card`, bo `card` jest słowem kluczowym DSL (US-207). Jego dziedziną jest enum `color` z 10 wartościami (`black` … `yellow`, `locomotive`, `gray`; §3.1): `gray` nigdy nie jest legalny, więc lista legalnych akcji i jej kolejność się nie zmieniają, a wektory z części 5 zmieniły tylko nazwę parametru w tekstach akcji. Parametr `route` zostaje, więc typ krawędzi w DSL nie może się nazywać `route`.

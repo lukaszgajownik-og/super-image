@@ -15,7 +15,13 @@
 use std::fs;
 use std::path::PathBuf;
 
-const EXAMPLE_PATHS: [&str; 2] = ["games/nim/nim.rsm", "games/war/war.rsm"];
+// US-207: the sketch of section 17.2 is an example like Nim and War, but
+// not a corpus game (its data are invented, it runs only after US-208).
+const EXAMPLE_PATHS: [&str; 3] = [
+    "games/nim/nim.rsm",
+    "games/war/war.rsm",
+    "games/rail-sketch/rail_sketch.rsm",
+];
 
 fn read(relative: &str) -> String {
     // crates/rs-dsl -> repository root
@@ -139,4 +145,43 @@ fn examples_use_well_formed_assumptions() {
         total += ids.len();
     }
     assert!(total >= 1, "the examples must contain at least one @assume");
+}
+
+// US-207 D-1 D-11: the specification has the sections added for Ticket to
+// Ride, and the language version stays `dsl 0` (section 19). The constructs
+// themselves are checked by tests/spec/check_spec.py (spec_tools.rs).
+#[test]
+fn spec_has_the_ticket_to_ride_extensions() {
+    let spec = read("docs/dsl-spec.md");
+    for heading in [
+        "### 7.15 `procedures`",
+        "### 8.6 Component patterns and positions (US-207)",
+        "### 8.7 Graph functions (US-207)",
+        "### 9.8 Moving one component (US-207)",
+        "### 9.9 `do`",
+        "### 10.10 Turn flow (US-207)",
+        "### 13.4 Nodes of the extensions (US-207)",
+        "### 17.2 Sketch: a route-building game (US-207)",
+        "### 18.1 Added for Ticket to Ride (US-207)",
+    ] {
+        assert!(
+            spec.contains(heading),
+            "docs/dsl-spec.md has no section `{heading}`"
+        );
+    }
+    let sketch = spec
+        .split("### 17.2 ")
+        .nth(1)
+        .and_then(|rest| rest.split("```text\n").nth(1))
+        .unwrap_or_default();
+    let quoted = sketch.split("```").next().unwrap_or_default();
+    assert_eq!(
+        quoted,
+        read("games/rail-sketch/rail_sketch.rsm"),
+        "section 17.2 must quote games/rail-sketch/rail_sketch.rsm exactly"
+    );
+    assert!(
+        spec.contains("| 0 | US-207 |"),
+        "the change log of section 19 must record US-207 in version 0"
+    );
 }
