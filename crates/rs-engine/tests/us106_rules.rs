@@ -807,12 +807,12 @@ fn boards_follow_section_7_5() {
     assert_eq!(
         probes,
         [
-            "probe(place: {x: 1, y: 1})",
-            "probe(place: {x: 2, y: 1})",
-            "probe(place: {x: 3, y: 1})",
-            "probe(place: {x: 1, y: 2})",
-            "probe(place: {x: 2, y: 2})",
-            "probe(place: {x: 3, y: 2})"
+            "probe(place: (1, 1))",
+            "probe(place: (2, 1))",
+            "probe(place: (3, 1))",
+            "probe(place: (1, 2))",
+            "probe(place: (2, 2))",
+            "probe(place: (3, 2))"
         ]
     );
     let walks: Vec<String> = legal_text(&s)
@@ -1017,6 +1017,41 @@ fn new_game_checks_the_instance() {
         "board {\n  grid field {\n    cell square\n    width: k - 1\n    height: 2\n  }\n}\n\n",
     );
     assert_eq!(code(&wide, 1), Some(ErrorCode::E2032));
+    // Section 10.2: at most 1_048_576 cells per grid (E2048) and at most
+    // 1_048_576 zone instances and counter instances (E2049).
+    let grid = |w: &str, h: &str| {
+        format!(
+            "board {{\n  grid field {{\n    cell square\n    width: {w}\n    height: {h}\n  }}\n}}\n\n"
+        )
+    };
+    let cells = base(
+        "  counter c per square: int 0 to 1 = 0",
+        &grid("1_024", "1_024"),
+    );
+    assert_eq!(code(&cells, 1), None, "exactly the limits");
+    let cells = base(
+        "  counter c per square: int 0 to 1 = 0",
+        &grid("1_025", "1_024"),
+    );
+    assert_eq!(code(&cells, 1), Some(ErrorCode::E2048));
+    let cells = base(
+        "  counter c per square: int 0 to 1 = 0\n  counter d per square: int 0 to 1 = 0",
+        &grid("1_024", "1_024"),
+    );
+    assert_eq!(
+        code(&cells, 1),
+        Some(ErrorCode::E2049),
+        "2 × 1_048_576 counters"
+    );
+    let zones = base("  counter c: int 0 to 1 = 0", &grid("1_024", "1_024")).replace(
+        "  zone pool { visibility: public }",
+        "  zone pool { visibility: public }\n  zone spot per square { visibility: public }",
+    );
+    assert_eq!(
+        code(&zones, 1),
+        Some(ErrorCode::E2049),
+        "1 + 1_048_576 zones"
+    );
     let combos = g(
         "players {\n  count: 1\n}\n\nturn {\n  order: seats\n  step main { choose: act }\n}\n\n\
                     actions {\n  action act(a: int 1 to 300, b: int 1 to 300) {\n    require { a == b }\n  }\n}\n\n\
@@ -1215,13 +1250,13 @@ fn the_observer_sees_what_runs() {
     let mut log = EventLog::default();
     let next = rs_engine::apply_with(&s, &find(&s, "drain"), &mut log).unwrap();
     let text = log.lines.join("\n");
-    assert!(text.contains("trigger refill\n"), "{text}");
-    assert!(text.contains("trigger noted\n"), "{text}");
+    assert!(text.contains("Apply trigger refill\n"), "{text}");
+    assert!(text.contains("Apply trigger noted\n"), "{text}");
     assert!(text.ends_with("condition never false"), "{text}");
     assert_eq!(
         log.lines
             .iter()
-            .filter(|l| l.starts_with("statement"))
+            .filter(|l| l.starts_with("Apply statement"))
             .count(),
         3 + 3 + 1
     );
@@ -1234,4 +1269,17 @@ fn the_observer_sees_what_runs() {
     assert_eq!(all.len(), 9);
     assert_eq!(log.lines.len(), 9);
     assert_eq!(log.lines[0], "require take #0 true");
+    // A cost runs twice, on a copy while legality is checked and for real
+    // in `apply`; the phase tells the two apart (`replay -v`, US-108).
+    let shop = rules_from(&g(SHOP));
+    let s = start(&shop, 2, 0);
+    let mut log = EventLog::default();
+    rs_engine::apply_with(&s, &find(&s, "buy(n: 1)"), &mut log).unwrap();
+    let statements: Vec<&str> = log
+        .lines
+        .iter()
+        .filter(|l| l.contains("statement"))
+        .map(|l| l.split(' ').next().unwrap_or(""))
+        .collect();
+    assert_eq!(statements, ["LegalityCheck", "Apply"]);
 }

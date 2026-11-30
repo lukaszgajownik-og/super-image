@@ -79,6 +79,63 @@ fn apply_advances_the_turn() {
     assert_eq!(rs_engine::outcome(&s), None);
 }
 
+// US-106 E-1 N-1: states compare by content: two `new_game` calls with the
+// same rules, player count, seed and overrides give equal states, and so do
+// the same actions applied to them; other params or seeds give other states.
+#[test]
+fn states_compare_by_content() {
+    let rules = nim();
+    let a = start(&rules, 2, 4);
+    let b = start(&rules, 2, 4);
+    assert_eq!(a, b);
+    let a1 = rs_engine::apply(&a, &find(&a, &take("left", 2))).unwrap();
+    let b1 = rs_engine::apply(&b, &find(&b, &take("left", 2))).unwrap();
+    assert_eq!(a1, b1);
+    assert_ne!(a1, a);
+    let other = rs_engine::new_game(
+        &rules,
+        2,
+        4,
+        &overrides(&[("max_take", ParamValue::Int(4))]),
+    )
+    .unwrap();
+    assert_ne!(a, other, "other params");
+    let w1 = start(&war(), 2, 1);
+    let w2 = start(&war(), 2, 2);
+    assert_ne!(w1, w2, "other seeds");
+}
+
+// US-106 E-1 (section 12.1): two actions are equal, and hash and order
+// alike, whatever the order of their arguments.
+#[test]
+fn action_equality_ignores_argument_order() {
+    use std::collections::{BTreeSet, HashSet};
+    let a = Action::new(1, "take")
+        .arg("which", ArgValue::Name("left".into()))
+        .arg("amount", ArgValue::Int(2));
+    let b = Action::new(1, "take")
+        .arg("amount", ArgValue::Int(2))
+        .arg("which", ArgValue::Name("left".into()));
+    assert_eq!(a, b);
+    assert_eq!(a.cmp(&b), std::cmp::Ordering::Equal);
+    let hashed: HashSet<Action> = [a.clone(), b.clone()].into_iter().collect();
+    assert_eq!(hashed.len(), 1);
+    let sorted: BTreeSet<Action> = [a.clone(), b.clone()].into_iter().collect();
+    assert_eq!(sorted.len(), 1);
+    // The text and JSON keep the order of `args`.
+    assert_eq!(a.to_string(), "take(which: left, amount: 2)");
+    assert_eq!(b.to_string(), "take(amount: 2, which: left)");
+    let c = Action::new(1, "take")
+        .arg("which", ArgValue::Name("left".into()))
+        .arg("amount", ArgValue::Int(3));
+    assert_ne!(a, c);
+    let mut d = a.clone();
+    d.player = 2;
+    assert_ne!(a, d);
+    let s = start(&nim(), 2, 0);
+    assert!(legal(&s).contains(&b));
+}
+
 // US-106 E-1: `apply` returns a new state and never changes its input, also
 // when it fails; `legal_actions` never changes the state.
 #[test]
@@ -365,7 +422,11 @@ fn apply_rejects_bad_actions() {
     );
     let mut wrong_seat = take("left", 1);
     wrong_seat.player = 3;
-    assert_eq!(code(&wrong_seat), ErrorCode::E3012);
+    assert_eq!(
+        code(&wrong_seat),
+        ErrorCode::E3007,
+        "a seat outside the game: illegal (section 12.1)"
+    );
     wrong_seat.player = 2;
     assert_eq!(
         code(&wrong_seat),
@@ -391,7 +452,11 @@ fn apply_rejects_bad_actions() {
         .arg("which", ArgValue::Name("left".into()));
     assert!(rs_engine::apply(&s, &swapped).is_ok());
     assert!(swapped.same_as(&take("left", 2)));
-    assert_ne!(swapped, take("left", 2));
+    assert_eq!(
+        swapped,
+        take("left", 2),
+        "the order of `args` does not matter"
+    );
     let end = play(s, |_| 0, 100);
     assert_eq!(
         rs_engine::apply(&end, &take("left", 1)).unwrap_err().code,
@@ -431,7 +496,7 @@ fn actions_as_data() {
         r#"{"player":1,"action":"place","args":{"at":{"x":3,"y":1},"open":true}}"#
     );
     assert_eq!(serde_json::from_str::<Action>(&json).unwrap(), cell);
-    assert_eq!(cell.to_string(), "place(at: {x: 3, y: 1}, open: true)");
+    assert_eq!(cell.to_string(), "place(at: (3, 1), open: true)");
 }
 
 // US-106 E-1 E-5 (sections 10.7, 12.2): Nim after setup seen by seat 1, as

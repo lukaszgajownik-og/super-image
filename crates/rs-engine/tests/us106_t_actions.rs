@@ -487,7 +487,7 @@ end {
 }
 
 // US-106 E-1 (sections 10.4, 12.1): malformed actions are E3012, and a
-// well-formed action of the wrong seat is E3007; arguments are matched by
+// well-formed action of the wrong or an unknown seat is E3007; arguments are matched by
 // name, so another order is the same action.
 #[test]
 fn us106_t_malformed_actions_are_e3012() {
@@ -521,11 +521,13 @@ fn us106_t_malformed_actions_are_e3012() {
         let err = expect_code(rs_engine::apply(&state, a), ErrorCode::E3012);
         assert_eq!(err.action.as_ref(), Some(a), "the error carries the action");
     }
-    // Unknown seats are malformed too (API documentation).
+    // Unknown seats: a well-formed action of a seat outside the game is
+    // illegal, E3007 (sections 10.4 and 12.1, ruling of the US-106 fix round;
+    // this test expected E3012 before it).
     for seat in [0, 3, u32::MAX] {
         let mut a = take(name("left"), ArgValue::Int(1));
         a.player = seat;
-        expect_code(rs_engine::apply(&state, &a), ErrorCode::E3012);
+        expect_code(rs_engine::apply(&state, &a), ErrorCode::E3007);
     }
     assert_eq!(state.snapshot(), before);
     // Seat 2 is not the current player: well-formed but illegal.

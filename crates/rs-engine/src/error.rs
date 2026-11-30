@@ -95,6 +95,10 @@ pub enum ErrorCode {
     E2038,
     /// `deal` source is an instance of its target zone.
     E2039,
+    /// A grid has more cells than an instance allows.
+    E2048,
+    /// Too many zone or counter instances.
+    E2049,
     /// Not enough components to move.
     E3001,
     /// Counter value outside its range.
@@ -171,6 +175,8 @@ impl ErrorCode {
             ErrorCode::E2037 => "E2037",
             ErrorCode::E2038 => "E2038",
             ErrorCode::E2039 => "E2039",
+            ErrorCode::E2048 => "E2048",
+            ErrorCode::E2049 => "E2049",
             ErrorCode::E3001 => "E3001",
             ErrorCode::E3002 => "E3002",
             ErrorCode::E3003 => "E3003",

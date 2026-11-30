@@ -208,14 +208,22 @@ impl State {
     }
 }
 
-/// Two states are equal when they belong to the same game instance (the
-/// same rules, params and player count, compared by identity) and every
-/// changing part is equal.
+/// Two states are equal when they belong to equal game instances (the same
+/// compiled rules, compared by identity, the same player count and param
+/// values) and every changing part (zones, counters, current player and
+/// step, turns, generator, outcome) is equal. Two `new_game` calls with the
+/// same rules, player count, seed and overrides give equal states.
 impl PartialEq for State {
     fn eq(&self, other: &State) -> bool {
-        Arc::ptr_eq(&self.inst, &other.inst) && self.core == other.core
+        let same_instance = Arc::ptr_eq(&self.inst, &other.inst)
+            || (Arc::ptr_eq(&self.inst.rules.0, &other.inst.rules.0)
+                && self.inst.n == other.inst.n
+                && self.inst.params == other.inst.params);
+        same_instance && self.core == other.core
     }
 }
+
+impl Eq for State {}
 
 impl fmt::Debug for State {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

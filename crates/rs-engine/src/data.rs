@@ -41,13 +41,13 @@ pub enum ArgValue {
 
 impl fmt::Display for ArgValue {
     /// The canonical text form of section 12.1: `2`, `true`, `left`,
-    /// and `{x: 3, y: 1}` for a cell.
+    /// and `(3, 1)` for a cell.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             ArgValue::Int(v) => write!(f, "{v}"),
             ArgValue::Bool(v) => write!(f, "{v}"),
             ArgValue::Name(v) => f.write_str(v),
-            ArgValue::Cell { x, y } => write!(f, "{{x: {x}, y: {y}}}"),
+            ArgValue::Cell { x, y } => write!(f, "({x}, {y})"),
         }
     }
 }
@@ -75,11 +75,11 @@ impl fmt::Display for ParamValue {
 /// `{"player": 1, "action": "take", "args": {"which": "left", "amount": 2}}`.
 ///
 /// `args` has one entry per parameter. The engine lists them in declaration
-/// order; [`crate::apply`] matches them by name, so an action read from JSON
-/// with its keys in another order is the same action. Two actions are equal
-/// when player, name and arguments are equal; compare actions built by the
-/// engine, or with [`Action::same_as`] when the order may differ.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+/// order, which is the order of the JSON and text forms; [`crate::apply`]
+/// matches them by name. Two actions are equal when player, name and the
+/// arguments are equal, whatever the order of `args` (section 12.1):
+/// `==`, `Hash` and `Ord` compare the arguments sorted by name.
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Action {
     /// The seat performing the action.
     pub player: u32,
@@ -107,25 +107,53 @@ impl Action {
         self
     }
 
-    /// Equality of section 12.1 without regard to the order of `args`.
+    /// Equality of section 12.1, the same as `==`: the order of `args`
+    /// does not matter.
     pub fn same_as(&self, other: &Action) -> bool {
-        if self.player != other.player
-            || self.action != other.action
-            || self.args.len() != other.args.len()
-        {
-            return false;
-        }
-        let mut a: Vec<&(String, ArgValue)> = self.args.iter().collect();
-        let mut b: Vec<&(String, ArgValue)> = other.args.iter().collect();
-        a.sort();
-        b.sort();
-        a == b
+        self == other
+    }
+
+    /// The key that `==`, `Hash` and `Ord` compare.
+    fn key(&self) -> (u32, &str, Vec<(&str, &ArgValue)>) {
+        let mut args: Vec<(&str, &ArgValue)> =
+            self.args.iter().map(|(n, v)| (n.as_str(), v)).collect();
+        args.sort();
+        (self.player, self.action.as_str(), args)
     }
 
     /// The canonical text form with the seat in front, as in a log line:
     /// `seat 1: take(which: left, amount: 2)`.
     pub fn log_line(&self) -> String {
         format!("seat {}: {self}", self.player)
+    }
+}
+
+impl PartialEq for Action {
+    fn eq(&self, other: &Action) -> bool {
+        self.player == other.player
+            && self.action == other.action
+            && self.args.len() == other.args.len()
+            && self.key() == other.key()
+    }
+}
+
+impl Eq for Action {}
+
+impl core::hash::Hash for Action {
+    fn hash<H: core::hash::Hasher>(&self, state: &mut H) {
+        self.key().hash(state);
+    }
+}
+
+impl PartialOrd for Action {
+    fn partial_cmp(&self, other: &Action) -> Option<core::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for Action {
+    fn cmp(&self, other: &Action) -> core::cmp::Ordering {
+        self.key().cmp(&other.key())
     }
 }
 

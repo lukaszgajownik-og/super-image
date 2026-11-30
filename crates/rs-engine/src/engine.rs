@@ -10,7 +10,7 @@ use crate::error::{ErrorCode, Fault, Operation, RuleError, Run, fault};
 use crate::exec::Machine;
 use crate::instance::Instance;
 use crate::ir::Value;
-use crate::observer::{Event, NoObserver, Observer};
+use crate::observer::{Event, NoObserver, Observer, Phase};
 use crate::rng::Rng;
 use crate::rules::{OutcomeIr, Rules, Visibility};
 use crate::state::{Core, State};
@@ -73,7 +73,7 @@ pub fn new_game_with(
     };
     let inst = Arc::new(inst);
     let run = |core: &mut Core, observer: &mut dyn Observer| -> Run<()> {
-        let mut m = Machine::new(&inst, None, observer);
+        let mut m = Machine::new(&inst, None, observer, Phase::Setup);
         let setup = &inst.rules.0.setup;
         let mut frame = vec![Value::Int(0); setup.slots as usize];
         m.exec_block(core, &setup.stmts, &mut frame)?;
@@ -182,7 +182,7 @@ fn candidate_legal(
     for (slot, v) in frame.iter_mut().zip(combo) {
         *slot = *v;
     }
-    let mut m = Machine::new(inst, Some(player), observer);
+    let mut m = Machine::new(inst, Some(player), observer, Phase::LegalityCheck);
     for (index, r) in decl.require.iter().enumerate() {
         let holds = m.boolean(core, r, &mut frame)?;
         if m.obs.active() {
@@ -215,12 +215,6 @@ fn candidate_legal(
 /// Reads an action of section 12.1: the action index and the parameter
 /// values in declaration order, or why it is malformed.
 fn resolve(inst: &Instance, action: &Action) -> Result<(u32, Vec<Value>), String> {
-    if action.player < 1 || action.player > inst.n {
-        return Err(format!(
-            "seat {} does not exist in a game of {} players",
-            action.player, inst.n
-        ));
-    }
     let rules = &inst.rules.0;
     let Some(a) = rules.actions.iter().position(|x| x.name == action.action) else {
         return Err(format!("unknown action `{}`", action.action));
@@ -260,7 +254,8 @@ fn resolve(inst: &Instance, action: &Action) -> Result<(u32, Vec<Value>), String
 ///
 /// `E3008` when the game is over, `E3012` for a malformed action (unknown
 /// name, missing, extra or ill-typed arguments, a value outside its
-/// parameter's range, an unknown seat), `E3007` when it is not legal, and
+/// parameter's range), `E3007` when it is not legal (also for a seat that
+/// is not in the game), and
 /// any rule error while running it. The error carries the action and the
 /// input state.
 pub fn apply(state: &State, action: &Action) -> Result<State, RuleError> {
@@ -301,6 +296,19 @@ fn run_apply(state: &State, action: &Action, observer: &mut dyn Observer) -> Run
             format!("action `{action}` is not legal in this state"),
         )
     };
+    // Section 10.4: legality is checked for this candidate only, with the
+    // rules of section 10.3; a seat outside the game, or not the current
+    // one, makes a well-formed action illegal (section 12.1).
+    if action.player < 1 || action.player > inst.n {
+        return Err(fault(
+            ErrorCode::E3007,
+            span,
+            format!(
+                "action `{action}` is not legal: seat {} does not exist in a game of {} players",
+                action.player, inst.n
+            ),
+        ));
+    }
     let in_step = rules
         .steps
         .get(state.core.step as usize)
@@ -316,7 +324,7 @@ fn run_apply(state: &State, action: &Action, observer: &mut dyn Observer) -> Run
         .get(a as usize)
         .ok_or_else(|| fault(ErrorCode::E3012, span, "unknown action"))?;
     let mut core = state.core.clone();
-    let mut m = Machine::new(inst, Some(action.player), observer);
+    let mut m = Machine::new(inst, Some(action.player), observer, Phase::Apply);
     let mut frame = vec![Value::Int(0); decl.slots as usize];
     for (slot, v) in frame.iter_mut().zip(&values) {
         *slot = *v;
@@ -490,7 +498,7 @@ pub fn check_invariants(state: &State) -> Result<Vec<String>, RuleError> {
     let mut out = Vec::new();
     for inv in &inst.rules.0.invariants {
         let mut obs = NoObserver;
-        let mut m = Machine::new(inst, None, &mut obs);
+        let mut m = Machine::new(inst, None, &mut obs, Phase::Invariant);
         let mut frame = vec![Value::Int(0); inv.slots as usize];
         let holds = m.boolean(&state.core, &inv.expr, &mut frame).map_err(|f| {
             RuleError::from_fault(

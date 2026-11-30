@@ -12,6 +12,24 @@ use rs_dsl::Span;
 
 use crate::data::ArgValue;
 
+/// What a unit of execution is for (section 10.5). The cost of an action
+/// runs twice: on a copy while its legality is checked, then for real in
+/// `apply`; the phase tells the two apart.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum Phase {
+    /// `setup` and the start of the first turn (`new_game`).
+    Setup,
+    /// The legality check of one candidate: its `require` and its cost on
+    /// a copy of the state that is thrown away.
+    LegalityCheck,
+    /// The cost and effect of an applied action, the turn advance, the end
+    /// conditions and `final`.
+    Apply,
+    /// The evaluation of an invariant.
+    Invariant,
+}
+
 /// Something that happened while the engine ran rules.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
@@ -19,6 +37,8 @@ pub enum Event<'a> {
     /// A primitive statement is about to run (it counts one step of the
     /// budget, section 10.8).
     Statement {
+        /// The unit it runs in.
+        phase: Phase,
         /// The statement.
         span: Span,
     },
@@ -36,6 +56,8 @@ pub enum Event<'a> {
     /// A trigger instance fired: its guard held and its effect is about to
     /// run.
     Trigger {
+        /// The unit it fires in.
+        phase: Phase,
         /// The trigger name.
         trigger: &'a str,
         /// Its `per` key, if any.
@@ -88,16 +110,23 @@ pub struct EventLog {
 impl Observer for EventLog {
     fn on_event(&mut self, event: &Event<'_>) {
         let line = match event {
-            Event::Statement { span } => format!("statement {}:{}", span.line, span.column),
+            Event::Statement { phase, span } => {
+                format!("{phase:?} statement {}:{}", span.line, span.column)
+            }
             Event::Require {
                 action,
                 index,
                 holds,
                 ..
             } => format!("require {action} #{index} {holds}"),
-            Event::Trigger { trigger, key, .. } => match key {
-                Some(k) => format!("trigger {trigger}({k})"),
-                None => format!("trigger {trigger}"),
+            Event::Trigger {
+                phase,
+                trigger,
+                key,
+                ..
+            } => match key {
+                Some(k) => format!("{phase:?} trigger {trigger}({k})"),
+                None => format!("{phase:?} trigger {trigger}"),
             },
             Event::Condition {
                 condition,

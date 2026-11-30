@@ -14,7 +14,7 @@ use crate::instance::{Domain, Instance};
 use crate::ir::{
     AssignOp, BinOp, Ex, ExKind, Fold, SetEx, SetKind, SpecialAttr, St, StKind, Value, ZoneRefIr,
 };
-use crate::observer::{Event, Observer};
+use crate::observer::{Event, Observer, Phase};
 use crate::state::Core;
 
 /// Steps one unit of execution may take (section 10.8).
@@ -46,6 +46,8 @@ pub(crate) struct Machine<'a> {
     pub(crate) actor: Option<u32>,
     pub(crate) unit: Unit,
     pub(crate) obs: &'a mut dyn Observer,
+    /// What the unit is for, reported with the events.
+    pub(crate) phase: Phase,
 }
 
 // ---------------------------------------------------------------------------
@@ -162,12 +164,18 @@ fn slot_fault(span: Span) -> Box<Fault> {
 }
 
 impl<'a> Machine<'a> {
-    pub(crate) fn new(inst: &'a Instance, actor: Option<u32>, obs: &'a mut dyn Observer) -> Self {
+    pub(crate) fn new(
+        inst: &'a Instance,
+        actor: Option<u32>,
+        obs: &'a mut dyn Observer,
+        phase: Phase,
+    ) -> Self {
         Machine {
             inst,
             actor,
             unit: Unit::new(inst),
             obs,
+            phase,
         }
     }
 
@@ -574,50 +582,173 @@ impl<'a> Machine<'a> {
     }
 
     // -- statements ---------------------------------------------------------
+    //
+    // Statements and trigger firings run on an explicit stack of tasks, not
+    // on the Rust call stack: a chain of triggers is as long as the number
+    // of trigger instances (section 10.5), which may be thousands, and
+    // recursion would overflow the stack of a WASM or Windows thread (N-8).
+    // Only expressions recurse, and their depth is bounded by the nesting
+    // limit of the AST.
 
+    /// Runs a block of statements with its triggers (section 10.5), as part
+    /// of this unit. `frame` holds the locals of the block's owner (action
+    /// parameters, `per` keys); locals bound inside are written there too.
     pub(crate) fn exec_block(
         &mut self,
         core: &mut Core,
-        stmts: &[St],
+        stmts: &'a [St],
         frame: &mut [Value],
     ) -> Run<()> {
-        for st in stmts {
-            self.exec(core, st, frame)?;
+        let mut run = Tasks {
+            frames: vec![frame.to_vec()],
+            tasks: vec![Task::Block {
+                stmts,
+                next: 0,
+                frame: 0,
+            }],
+            triggers: 0,
+        };
+        let result = loop {
+            match self.advance(core, &mut run) {
+                Ok(true) => {}
+                Ok(false) => break Ok(()),
+                Err(mut f) => {
+                    // An error inside a trigger, its guard included, is a
+                    // trigger's: a cost check must not read it as "cannot
+                    // be paid" (section 10.3).
+                    if run.triggers > 0 {
+                        f.in_trigger = true;
+                    }
+                    break Err(f);
+                }
+            }
+        };
+        if let Some(root) = run.frames.first() {
+            for (slot, v) in frame.iter_mut().zip(root) {
+                *slot = *v;
+            }
         }
-        Ok(())
+        result
     }
 
-    fn exec(&mut self, core: &mut Core, st: &St, frame: &mut [Value]) -> Run<()> {
+    /// Runs the next task; `false` when there is none left.
+    fn advance(&mut self, core: &mut Core, run: &mut Tasks<'a>) -> Run<bool> {
+        let next = match run.tasks.last_mut() {
+            None => return Ok(false),
+            Some(Task::Block { stmts, next, frame }) => match stmts.get(*next) {
+                Some(st) => {
+                    *next = next.saturating_add(1);
+                    Next::Stmt(st, *frame)
+                }
+                None => Next::Pop,
+            },
+            Some(Task::For {
+                set,
+                i,
+                slot,
+                body,
+                span,
+                frame,
+            }) => match set.nth(*i) {
+                Some(v) => {
+                    *i = i.saturating_add(1);
+                    Next::Iteration {
+                        value: v,
+                        slot: *slot,
+                        body,
+                        span: *span,
+                        frame: *frame,
+                    }
+                }
+                None => Next::Pop,
+            },
+            Some(Task::Fire { hits, next }) => match hits.get(*next) {
+                Some(t) => {
+                    *next = next.saturating_add(1);
+                    Next::Fire(*t)
+                }
+                None => Next::Pop,
+            },
+            Some(Task::EndTrigger) => Next::EndTrigger,
+        };
+        match next {
+            Next::Pop => {
+                run.tasks.pop();
+            }
+            Next::EndTrigger => {
+                run.tasks.pop();
+                run.frames.pop();
+                run.triggers = run.triggers.saturating_sub(1);
+            }
+            Next::Iteration {
+                value,
+                slot,
+                body,
+                span,
+                frame,
+            } => {
+                self.step(span)?;
+                *run.frames
+                    .get_mut(frame)
+                    .and_then(|f| f.get_mut(slot as usize))
+                    .ok_or_else(|| slot_fault(span))? = value;
+                run.tasks.push(Task::Block {
+                    stmts: body,
+                    next: 0,
+                    frame,
+                });
+            }
+            Next::Stmt(st, frame) => self.statement(core, run, st, frame)?,
+            Next::Fire(t) => self.fire(core, run, t)?,
+        }
+        Ok(true)
+    }
+
+    fn statement(&mut self, core: &mut Core, run: &mut Tasks<'a>, st: &'a St, f: usize) -> Run<()> {
+        let frame = run.frames.get_mut(f).ok_or_else(|| slot_fault(st.span))?;
         match &st.kind {
             StKind::If {
                 branches,
                 otherwise,
             } => {
-                for (cond, body) in branches {
+                let mut body = otherwise.as_deref();
+                for (cond, b) in branches {
                     if self.boolean(core, cond, frame)? {
-                        return self.exec_block(core, body, frame);
+                        body = Some(b);
+                        break;
                     }
                 }
-                match otherwise {
-                    Some(body) => self.exec_block(core, body, frame),
-                    None => Ok(()),
+                if let Some(stmts) = body {
+                    run.tasks.push(Task::Block {
+                        stmts,
+                        next: 0,
+                        frame: f,
+                    });
                 }
             }
             StKind::For { slot, over, body } => {
                 let set = self.set(core, over, frame)?;
-                let mut i: u128 = 0;
-                while let Some(v) = set.nth(i) {
-                    self.step(st.span)?;
-                    *frame
-                        .get_mut(*slot as usize)
-                        .ok_or_else(|| slot_fault(st.span))? = v;
-                    self.exec_block(core, body, frame)?;
-                    i = i.saturating_add(1);
-                }
-                Ok(())
+                run.tasks.push(Task::For {
+                    set,
+                    i: 0,
+                    slot: *slot,
+                    body,
+                    span: st.span,
+                    frame: f,
+                });
             }
-            _ => self.primitive(core, st, frame),
+            _ => {
+                let before = self.watch(core);
+                self.primitive(core, st, frame)?;
+                if let Some(before) = before {
+                    let hits = self.emptied(core, &before);
+                    if !hits.is_empty() {
+                        run.tasks.push(Task::Fire { hits, next: 0 });
+                    }
+                }
+            }
         }
+        Ok(())
     }
 
     /// Which watched zone instances hold components before a primitive
@@ -635,11 +766,14 @@ impl<'a> Machine<'a> {
         )
     }
 
+    /// One primitive statement (section 9), without its triggers.
     fn primitive(&mut self, core: &mut Core, st: &St, frame: &mut [Value]) -> Run<()> {
-        let before = self.watch(core);
         self.step(st.span)?;
         if self.obs.active() {
-            self.obs.on_event(&Event::Statement { span: st.span });
+            self.obs.on_event(&Event::Statement {
+                phase: self.phase,
+                span: st.span,
+            });
         }
         match &st.kind {
             StKind::Move {
@@ -683,11 +817,8 @@ impl<'a> Machine<'a> {
                 op,
                 value,
             } => self.do_assign(core, *counter, key.as_ref(), *op, value, frame, st.span)?,
-            // Compound statements never reach here: `exec` runs them.
+            // Compound statements never reach here: `statement` runs them.
             StKind::If { .. } | StKind::For { .. } => {}
-        }
-        if let Some(before) = before {
-            self.fire_emptied(core, &before)?;
         }
         Ok(())
     }
@@ -912,9 +1043,10 @@ impl<'a> Machine<'a> {
 
     // -- triggers (section 10.5) --------------------------------------------
 
-    fn fire_emptied(&mut self, core: &mut Core, before: &[bool]) -> Run<()> {
-        let hits: Vec<usize> = self
-            .inst
+    /// The trigger instances, in instance order, whose zone held components
+    /// before the statement and holds none now.
+    fn emptied(&self, core: &Core, before: &[bool]) -> Vec<usize> {
+        self.inst
             .trigger_inst
             .iter()
             .enumerate()
@@ -923,26 +1055,17 @@ impl<'a> Machine<'a> {
                     && Self::zone_len(core, t.watch as usize) == 0
             })
             .map(|(i, _)| i)
-            .collect();
-        for i in hits {
-            self.fire(core, i)?;
-        }
-        Ok(())
+            .collect()
     }
 
     /// Fires one trigger instance, unless it already fired in this unit or
-    /// its guard is false. An error inside is marked as a trigger's.
-    pub(crate) fn fire(&mut self, core: &mut Core, i: usize) -> Run<()> {
+    /// its guard is false: its effect is pushed as a block with its own
+    /// frame and runs before the statement after the one that emptied the
+    /// zone (depth-first).
+    fn fire(&mut self, core: &mut Core, run: &mut Tasks<'a>, i: usize) -> Run<()> {
         if self.unit.fired.get(i).copied().unwrap_or(true) {
             return Ok(());
         }
-        self.fire_inner(core, i).map_err(|mut f| {
-            f.in_trigger = true;
-            f
-        })
-    }
-
-    fn fire_inner(&mut self, core: &mut Core, i: usize) -> Run<()> {
         let inst = self.inst;
         let Some(ti) = inst.trigger_inst.get(i) else {
             return Ok(());
@@ -954,9 +1077,12 @@ impl<'a> Machine<'a> {
         if let (Some(k), Some(slot)) = (ti.key, frame.first_mut()) {
             *slot = k;
         }
+        // From here on an error belongs to the trigger.
+        run.triggers = run.triggers.saturating_add(1);
         if let Some(when) = &t.when
             && !self.boolean(core, when, &mut frame)?
         {
+            run.triggers = run.triggers.saturating_sub(1);
             return Ok(());
         }
         if let Some(f) = self.unit.fired.get_mut(i) {
@@ -966,13 +1092,68 @@ impl<'a> Machine<'a> {
         if self.obs.active() {
             let key = ti.key.map(|k| inst.arg_value(k));
             self.obs.on_event(&Event::Trigger {
+                phase: self.phase,
                 trigger: &t.name,
                 key,
                 span: t.span,
             });
         }
-        self.exec_block(core, &t.effect, &mut frame)
+        let index = run.frames.len();
+        run.frames.push(frame);
+        run.tasks.push(Task::EndTrigger);
+        run.tasks.push(Task::Block {
+            stmts: &t.effect,
+            next: 0,
+            frame: index,
+        });
+        Ok(())
     }
+}
+
+/// The explicit stack of one [`Machine::exec_block`].
+struct Tasks<'a> {
+    /// Local frames: the block's owner first, then one per running trigger.
+    frames: Vec<Vec<Value>>,
+    tasks: Vec<Task<'a>>,
+    /// Running triggers, their guards included.
+    triggers: usize,
+}
+
+enum Task<'a> {
+    /// The statements of a block, from `next` on, with locals in `frame`.
+    Block {
+        stmts: &'a [St],
+        next: usize,
+        frame: usize,
+    },
+    /// The remaining iterations of a `for`.
+    For {
+        set: Domain,
+        i: u128,
+        slot: u32,
+        body: &'a [St],
+        span: Span,
+        frame: usize,
+    },
+    /// Trigger instances whose event happened, to fire in order.
+    Fire { hits: Vec<usize>, next: usize },
+    /// The end of a trigger's effect: drop its frame.
+    EndTrigger,
+}
+
+/// What [`Machine::advance`] does next.
+enum Next<'a> {
+    Pop,
+    EndTrigger,
+    Stmt(&'a St, usize),
+    Iteration {
+        value: Value,
+        slot: u32,
+        body: &'a [St],
+        span: Span,
+        frame: usize,
+    },
+    Fire(usize),
 }
 
 #[cfg(test)]

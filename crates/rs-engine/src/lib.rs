@@ -99,6 +99,6 @@ pub use engine::{
 pub use error::{ErrorCode, ErrorDetails, Operation, RuleError};
 pub use exec::STEP_BUDGET;
 pub use instance::{MAX_ACTION_COMBINATIONS, MAX_COMPONENTS, MAX_GRID_CELLS, MAX_INSTANCES};
-pub use observer::{Event, EventLog, NoObserver, Observer};
+pub use observer::{Event, EventLog, NoObserver, Observer, Phase};
 pub use rules::Rules;
 pub use state::State;

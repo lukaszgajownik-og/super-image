@@ -24,14 +24,13 @@ pub const MAX_COMPONENTS: u64 = 1_048_576;
 /// Most parameter combinations of one action (section 7.9, `E2028`).
 pub const MAX_ACTION_COMBINATIONS: u64 = 65_536;
 
-/// Most cells of one grid. The spec sets no limit; the engine needs one so
-/// that a huge `width` or `height` is an error, not an allocation that
-/// exhausts memory (N-8). Reported as `E2032`.
+/// Most cells of one grid (section 10.2, `E2048`), so that a huge `width`
+/// or `height` is an error, not an allocation that exhausts memory (N-8).
 pub const MAX_GRID_CELLS: u64 = 1_048_576;
 
-/// Most zone or counter instances of one game instance, for the same
-/// reason. Reported as `E2033`.
-pub const MAX_INSTANCES: u64 = 16_777_216;
+/// Most zone instances, and most counter instances, of one game instance
+/// (section 10.2, `E2049`), for the same reason.
+pub const MAX_INSTANCES: u64 = 1_048_576;
 
 /// The values of a finite type or of a set, in canonical order (section
 /// 6.4), without materialising ranges.
@@ -262,12 +261,22 @@ impl Instance {
                 .ok()
                 .zip(u64::try_from(h).ok())
                 .and_then(|(w, h)| w.checked_mul(h));
-            if w < 1 || h < 1 || cells.is_none_or(|n| n > MAX_GRID_CELLS) {
+            if w < 1 || h < 1 {
                 return Err(fault(
                     ErrorCode::E2032,
                     g.width.span,
                     format!(
-                        "invalid size {w} × {h} of the grid of `{}`: use `width` and `height` of at least 1, at most {MAX_GRID_CELLS} cells",
+                        "invalid size {w} × {h} of the grid of `{}`: use `width` and `height` of at least 1",
+                        g.cell
+                    ),
+                ));
+            }
+            if cells.is_none_or(|n| n > MAX_GRID_CELLS) {
+                return Err(fault(
+                    ErrorCode::E2048,
+                    g.width.span,
+                    format!(
+                        "the grid of `{}` has {w} × {h} cells, at most {MAX_GRID_CELLS} are allowed",
                         g.cell
                     ),
                 ));
@@ -309,21 +318,21 @@ impl Instance {
             };
             inst.zone_base.push(to_u32(
                 total,
-                ErrorCode::E2033,
+                ErrorCode::E2049,
                 Span::default(),
                 "zone instances",
             )?);
             total = total.saturating_add(count);
             if total > u128::from(MAX_INSTANCES) {
                 return Err(fault(
-                    ErrorCode::E2033,
+                    ErrorCode::E2049,
                     Span::default(),
                     format!("too many zone instances: at most {MAX_INSTANCES}"),
                 ));
             }
             let zi = to_u32(
                 inst.zone_base.len().saturating_sub(1) as u128,
-                ErrorCode::E2033,
+                ErrorCode::E2049,
                 Span::default(),
                 "zones",
             )?;
@@ -331,7 +340,7 @@ impl Instance {
             while key < count {
                 inst.zone_inst.push((
                     zi,
-                    to_u32(key, ErrorCode::E2033, Span::default(), "zone instances")?,
+                    to_u32(key, ErrorCode::E2049, Span::default(), "zone instances")?,
                 ));
                 key = key.saturating_add(1);
             }
@@ -344,24 +353,24 @@ impl Instance {
             };
             inst.counter_base.push(to_u32(
                 total,
-                ErrorCode::E2033,
+                ErrorCode::E2049,
                 k.span,
                 "counter instances",
             )?);
             total = total.saturating_add(count);
             if total > u128::from(MAX_INSTANCES) {
                 return Err(fault(
-                    ErrorCode::E2033,
+                    ErrorCode::E2049,
                     k.span,
                     format!("too many counter instances: at most {MAX_INSTANCES}"),
                 ));
             }
-            let ci = to_u32(ci as u128, ErrorCode::E2033, k.span, "counters")?;
+            let ci = to_u32(ci as u128, ErrorCode::E2049, k.span, "counters")?;
             let mut key: u128 = 0;
             while key < count {
                 inst.counter_inst.push((
                     ci,
-                    to_u32(key, ErrorCode::E2033, k.span, "counter instances")?,
+                    to_u32(key, ErrorCode::E2049, k.span, "counter instances")?,
                 ));
                 key = key.saturating_add(1);
             }

@@ -320,15 +320,14 @@ end {
 }
 
 // US-106 E-1 (section 12.1): the canonical text form of a cell argument.
-// Section 12.1 fixes only the JSON form `{"x": 3, "y": 1}`; the engine
-// writes `{x: 3, y: 1}` in text, the brief of US-108 proposes `(3, 1)`.
-// This test pins the engine's current form so that a change is made in
-// one place together with the spec (US-108).
+// Section 12.1 fixes the JSON form `{"x": 3, "y": 1}` and, since the US-106
+// fix round (following the brief of US-108), the text form `(3, 1)`; this
+// test expected the earlier engine form `{x: 3, y: 1}` before.
 #[test]
 fn us106_t_cell_argument_text_form_is_pinned() {
     let a = Action::new(2, "place").arg("spot", ArgValue::Cell { x: 3, y: 1 });
-    assert_eq!(a.to_string(), "place(spot: {x: 3, y: 1})");
-    assert_eq!(a.log_line(), "seat 2: place(spot: {x: 3, y: 1})");
+    assert_eq!(a.to_string(), "place(spot: (3, 1))");
+    assert_eq!(a.log_line(), "seat 2: place(spot: (3, 1))");
     assert_eq!(
         serde_json::to_string(&a).expect("json"),
         r#"{"player":2,"action":"place","args":{"spot":{"x":3,"y":1}}}"#
