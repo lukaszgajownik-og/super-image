@@ -23,7 +23,7 @@ use crate::ast::{
     PropertyTrivia, PropertyTriviaMap, Require, Scoring, SectionTrivia, Shuffle, Step, Stmt,
     Target, TokenDecl, Trigger, Trivia, Turn, Type, UnaryOp, Zone, ZoneRef,
 };
-use crate::diagnostic::{Code, Diagnostic};
+use crate::diagnostic::{Code, Diagnostic, Hint};
 use crate::lexer::{Kind, Punct, Token};
 use crate::span::{NodeSpan, Span};
 
@@ -90,7 +90,12 @@ pub(crate) fn parse_tokens(tokens: Vec<Token>) -> Result<Program, Diagnostic> {
         last: Span::point(1, 1),
         depth: 0,
     };
-    parser.program().map_err(|d| *d)
+    match parser.program() {
+        Ok(program) => Ok(program),
+        // A construct of US-207 that this parser does not read yet is
+        // `E1042`, not a syntax error (US-104).
+        Err(d) => Err(crate::unsupported::classify(*d, &parser.toks)),
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -448,6 +453,7 @@ fn err_unclosed_block(span: Span, open_line: u32) -> Box<Diagnostic> {
     boxed(
         Diagnostic::new(Code::E1010, span, "expected `}`, found end of file")
             .label("the block is not closed")
+            .hint(Hint::UnclosedBlock)
             .help(format!(
                 "close the block opened at line {open_line} with `}}`"
             )),
@@ -650,7 +656,18 @@ fn err_not_a_name(tok: &Token, what: &str) -> Box<Diagnostic> {
 #[cold]
 #[inline(never)]
 fn err_expected_punct(tok: &Token, p: Punct) -> Box<Diagnostic> {
-    err_unexpected(tok, &format!("`{}`", p.as_str()))
+    let d = err_unexpected(tok, &format!("`{}`", p.as_str()));
+    if d.code != Code::E1010 {
+        return d;
+    }
+    // US-104: one mark was expected; `check` decides whether inserting it
+    // is a certain fix.
+    let hint = Hint::Expected {
+        punct: p.as_str(),
+        at_eof: matches!(tok.kind, Kind::Eof),
+        at_eol: matches!(tok.kind, Kind::Nl { .. }),
+    };
+    boxed((*d).hint(hint))
 }
 
 #[cold]
@@ -700,7 +717,17 @@ fn err_not_a_property(tok: &Token, rules: &Rules) -> Box<Diagnostic> {
 #[cold]
 #[inline(never)]
 fn err_colon_after(tok: &Token, key: &str) -> Box<Diagnostic> {
-    err_unexpected(tok, &format!("`:` after `{key}`"))
+    let d = err_unexpected(tok, &format!("`:` after `{key}`"));
+    if d.code != Code::E1010 {
+        return d;
+    }
+    // US-104: a property key without its `:`; inserting it is certain.
+    let hint = Hint::Expected {
+        punct: ":",
+        at_eof: matches!(tok.kind, Kind::Eof),
+        at_eol: matches!(tok.kind, Kind::Nl { .. }),
+    };
+    boxed((*d).hint(hint))
 }
 
 // ---------------------------------------------------------------------------
@@ -1037,6 +1064,12 @@ impl Parser {
             return Err(err_depth(self.tok().span));
         }
         Ok(())
+    }
+
+    /// [`Parser::enter`] for one more operator of a chain (`a + b + c`).
+    fn enter_chain(&mut self) -> PResult<()> {
+        self.enter()
+            .map_err(|d| boxed((*d).hint(Hint::OperatorChain)))
     }
 
     fn leave(&mut self) {
@@ -2697,7 +2730,9 @@ impl Parser {
         if let Kind::Ident(w) = &self.tok().kind
             && matches!(w.as_str(), "elif" | "elsif" | "elseif")
         {
-            return Err(elif_error(w, self.tok().span));
+            return Err(boxed(
+                (*elif_error(w, self.tok().span)).hint(Hint::ElifAfterBrace),
+            ));
         }
         if self.at_nl() {
             let mut k = 0usize;
@@ -2706,7 +2741,7 @@ impl Parser {
             }
             let next = self.peek(k);
             if matches!(next.kind, Kind::Keyword("else")) {
-                return Err(else_error(next.span));
+                return Err(boxed((*else_error(next.span)).hint(Hint::ElseOnNewLine)));
             }
         }
         Ok(())
@@ -2734,7 +2769,7 @@ impl Parser {
             }
             kind = Some(op);
             // Each operator of a chain makes the AST one level deeper.
-            self.enter()?;
+            self.enter_chain()?;
             self.advance();
             let right = self.not_expr()?;
             node = Expr::Binary {
@@ -2851,7 +2886,7 @@ impl Parser {
                 Kind::Punct(Punct::Minus) => BinaryOp::Sub,
                 _ => break,
             };
-            self.enter()?;
+            self.enter_chain()?;
             self.advance();
             let right = self.term()?;
             node = Expr::Binary {
@@ -2876,7 +2911,7 @@ impl Parser {
                 Kind::Keyword("mod") => BinaryOp::Mod,
                 _ => break,
             };
-            self.enter()?;
+            self.enter_chain()?;
             self.advance();
             let right = self.unary()?;
             node = Expr::Binary {

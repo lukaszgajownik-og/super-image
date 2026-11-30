@@ -44,6 +44,36 @@ pub fn flags() -> &'static [FlagSpec] {
     })
 }
 
+/// The flags of every command, by command name, as the clap definition
+/// declares them (`check --ast`, later `sim --seed <N>`). They count only
+/// after the command name.
+pub fn command_flags(command: &str) -> &'static [FlagSpec] {
+    static FLAGS: OnceLock<Vec<(String, Vec<FlagSpec>)>> = OnceLock::new();
+    let all = FLAGS.get_or_init(|| {
+        cli::command()
+            .get_subcommands()
+            .map(|sub| {
+                let flags = sub
+                    .get_arguments()
+                    .filter(|a| !a.is_global_set())
+                    .filter_map(|a| {
+                        Some(FlagSpec {
+                            long: a.get_long()?.to_owned(),
+                            short: a.get_short(),
+                            takes_value: a.get_action().takes_values(),
+                            global: false,
+                        })
+                    })
+                    .collect();
+                (sub.get_name().to_owned(), flags)
+            })
+            .collect()
+    });
+    all.iter()
+        .find(|(name, _)| name == command)
+        .map_or(&[], |(_, flags)| flags.as_slice())
+}
+
 /// The flags of `rulesmith` (`at_command == false`) or of a command
 /// (`at_command == true`, global flags only), as `--name`, in help order.
 pub fn option_names(at_command: bool) -> Vec<String> {
@@ -96,12 +126,29 @@ impl Token {
     }
 }
 
-fn find_long(name: &str) -> Option<&'static FlagSpec> {
-    flags().iter().find(|f| f.long == name)
+/// Where [`scan`] looks flags up: the flags of `rulesmith` and those of
+/// each command.
+#[derive(Clone, Copy)]
+struct Known {
+    root: &'static [FlagSpec],
+    of_command: fn(&str) -> &'static [FlagSpec],
 }
 
-fn find_short(c: char) -> Option<&'static FlagSpec> {
-    flags().iter().find(|f| f.short == Some(c))
+impl Known {
+    /// A flag of `rulesmith`, or of `command` once its name was seen.
+    fn long(self, name: &str, command: Option<&str>) -> Option<&'static FlagSpec> {
+        self.root
+            .iter()
+            .chain(command.map(self.of_command).unwrap_or_default())
+            .find(|f| f.long == name)
+    }
+
+    fn short(self, c: char, command: Option<&str>) -> Option<&'static FlagSpec> {
+        self.root
+            .iter()
+            .chain(command.map(self.of_command).unwrap_or_default())
+            .find(|f| f.short == Some(c))
+    }
 }
 
 /// Whether a token can be the separate value of a flag. Like clap, a token
@@ -113,9 +160,23 @@ fn can_be_value(arg: &str) -> bool {
 
 /// Classifies the arguments up to and including the first `--`.
 pub fn scan(args: &[OsString]) -> Vec<Token> {
+    scan_with(
+        args,
+        Known {
+            root: flags(),
+            of_command: command_flags,
+        },
+    )
+}
+
+fn scan_with(args: &[OsString], known: Known) -> Vec<Token> {
     let mut tokens = Vec::new();
     let mut i = 0;
+    // The command name, once seen: its own flags (and their values) count
+    // from there on.
+    let mut command: Option<String> = None;
     while let Some(raw) = args.get(i) {
+        let command_name = command.as_deref();
         let arg = raw.to_string_lossy();
         let mut kind = Kind::Other;
         let mut consumes_next = false;
@@ -130,7 +191,7 @@ pub fn scan(args: &[OsString]) -> Vec<Token> {
                 Some((name, value)) => (name, Some(value.to_owned())),
                 None => (body, None),
             };
-            if let Some(flag) = find_long(name) {
+            if let Some(flag) = known.long(name, command_name) {
                 let value = match inline {
                     Some(v) => Some(v),
                     None if flag.takes_value => {
@@ -148,7 +209,8 @@ pub fn scan(args: &[OsString]) -> Vec<Token> {
                 kind = Kind::Long { flag, value };
             }
         } else if let Some(body) = arg.strip_prefix('-').filter(|b| !b.is_empty()) {
-            let shorts: Option<Vec<&'static FlagSpec>> = body.chars().map(find_short).collect();
+            let shorts: Option<Vec<&'static FlagSpec>> =
+                body.chars().map(|c| known.short(c, command_name)).collect();
             if let Some(shorts) = shorts {
                 // A value-taking short flag would take the rest of the
                 // cluster or the next token; none exists yet.
@@ -158,6 +220,9 @@ pub fn scan(args: &[OsString]) -> Vec<Token> {
                         .is_some_and(|n| can_be_value(&n.to_string_lossy()));
                 kind = Kind::Shorts(shorts);
             }
+        }
+        if command.is_none() && kind == Kind::Other && !arg.starts_with('-') {
+            command = Some(arg.into_owned());
         }
         tokens.push(Token { index: i, kind });
         if consumes_next {
@@ -369,6 +434,60 @@ mod tests {
         );
         // `-V` works only before the command.
         assert_eq!(stub_global_flags(&os(&["fuzz", "-V", "-qV"])), os(&[]));
+    }
+
+    // US-104: the flags of a command are known after its name, and only
+    // there; a value-taking one keeps its value from being read as an
+    // argument or a flag.
+    #[test]
+    fn us104_command_flags() {
+        let ast: Vec<&str> = command_flags("check")
+            .iter()
+            .map(|f| f.long.as_str())
+            .collect();
+        assert_eq!(ast, ["ast"]);
+        assert!(command_flags("fuzz").is_empty());
+        let tokens = scan(&os(&["check", "--ast", "x"]));
+        assert!(matches!(&tokens[1].kind, Kind::Long { flag, .. } if flag.long == "ast"));
+        let tokens = scan(&os(&["--ast", "check"]));
+        assert_eq!(tokens[0].kind, Kind::Other);
+        assert_eq!(command_index(&os(&["check", "--ast", "x"])), Some(0));
+    }
+
+    // US-104: a value-taking command flag (as `sim --seed <N>` will be)
+    // consumes its value, so a value `--json` is not taken as `--json`.
+    #[test]
+    fn us104_value_of_a_command_flag() {
+        fn sim_flags(command: &str) -> &'static [FlagSpec] {
+            static SEED: OnceLock<Vec<FlagSpec>> = OnceLock::new();
+            let seed = SEED.get_or_init(|| {
+                vec![FlagSpec {
+                    long: "seed".into(),
+                    short: Some('s'),
+                    takes_value: true,
+                    global: false,
+                }]
+            });
+            if command == "sim" { seed } else { &[] }
+        }
+        let known = Known {
+            root: flags(),
+            of_command: sim_flags,
+        };
+        let tokens = scan_with(&os(&["sim", "--seed", "7", "x"]), known);
+        assert!(
+            matches!(&tokens[1].kind, Kind::Long { flag, value: Some(v) } if flag.long == "seed" && v == "7")
+        );
+        assert_eq!(tokens[2].kind, Kind::Value);
+        assert_eq!(tokens[3].kind, Kind::Other);
+        let tokens = scan_with(&os(&["sim", "-s", "7"]), known);
+        assert_eq!(tokens[2].kind, Kind::Value);
+        // Before the command, `--seed` is unknown and takes nothing.
+        let tokens = scan_with(&os(&["--seed", "7", "sim"]), known);
+        assert_eq!(tokens[0].kind, Kind::Other);
+        // A missing value does not swallow the next flag.
+        let tokens = scan_with(&os(&["sim", "--seed", "--json"]), known);
+        assert!(matches!(&tokens[2].kind, Kind::Long { flag, .. } if flag.long == "json"));
     }
 
     // US-004: positions for E0005.

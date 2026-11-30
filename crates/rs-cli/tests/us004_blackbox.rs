@@ -60,7 +60,7 @@ Usage: rulesmith [OPTIONS] <COMMAND>
 Commands:
   init       Create a game project: rules, config, runs (planned)
   translate  Turn a plain-language description into DSL (planned)
-  check      Parse and validate rules, run control scenarios (planned)
+  check      Parse and validate rules, run control scenarios
   explain    Describe the DSL rules in plain English (planned)
   fuzz       Hunt for deadlocks, endless games, dead elements (planned)
   sim        Play games with bots and compute metrics (planned)
@@ -102,7 +102,17 @@ const ENVELOPE_KEYS: [&str; 8] = [
     "diagnostics",
 ];
 
-const DIAGNOSTIC_KEYS: [&str; 8] = [
+/// The command implemented by US-104; the other nine are still planned.
+const IMPLEMENTED: &str = "check";
+
+/// The commands that are still stubs (exit code 69).
+fn planned() -> impl Iterator<Item = (&'static str, &'static str, &'static str)> {
+    COMMANDS.into_iter().filter(|c| c.0 != IMPLEMENTED)
+}
+
+/// `related` (US-104, orchestrator's decision on the US-104 brief) is a
+/// backward compatible extension of the diagnostic object.
+const DIAGNOSTIC_KEYS: [&str; 9] = [
     "severity",
     "code",
     "message",
@@ -111,6 +121,7 @@ const DIAGNOSTIC_KEYS: [&str; 8] = [
     "notes",
     "help",
     "suggestion",
+    "related",
 ];
 
 // ---------------------------------------------------------------------------
@@ -470,7 +481,11 @@ fn us004_help_lists_ten_planned_commands_in_order() {
     assert_eq!(listed.len(), 10, "listed: {listed:?}");
     for ((name, text), (want_name, summary, _)) in listed.iter().zip(COMMANDS) {
         assert_eq!(name, want_name);
-        assert_eq!(text, &format!("{summary} (planned)"));
+        if name == IMPLEMENTED {
+            assert_eq!(text, summary);
+        } else {
+            assert_eq!(text, &format!("{summary} (planned)"));
+        }
         assert!(summary.chars().count() <= 50, "{summary}");
         assert!(!summary.ends_with('.'), "{summary}");
     }
@@ -497,7 +512,7 @@ fn us004_no_command_prints_help_on_stderr_with_code_2() {
 // though the command does not.
 #[test]
 fn us004_command_help_for_every_command() {
-    for (name, summary, milestone) in COMMANDS {
+    for (name, summary, milestone) in planned() {
         let want = command_help(name, summary, milestone);
         for args in [
             vec![name, "--help"],
@@ -561,7 +576,7 @@ fn us004_every_command_is_a_stub_with_code_69() {
         &["--version", "-V"],
         &["", ""],
     ];
-    for (name, _, milestone) in COMMANDS {
+    for (name, _, milestone) in planned() {
         for rest in extra {
             let mut args = vec![name];
             args.extend_from_slice(rest);
@@ -883,7 +898,7 @@ fn us004_json_examples_from_brief() {
          \"status\":\"usage\",\"exit_code\":2,\"result\":null,\"diagnostics\":[{{\"severity\":\"error\",\
          \"code\":\"E0001\",\"message\":\"unknown command `simulate`\",\"location\":null,\"label\":null,\
          \"notes\":[],\"help\":\"did you mean `sim`? Run `rulesmith --help` to see all commands\",\
-         \"suggestion\":null}}]}}\n"
+         \"suggestion\":null,\"related\":[]}}]}}\n"
     );
     let r = run(["--json", "simulate"]);
     envelope(&r);
@@ -893,7 +908,7 @@ fn us004_json_examples_from_brief() {
 // US-004 criterion 5: the envelope of every planned command.
 #[test]
 fn us004_json_stub_envelope_for_every_command() {
-    for (name, _, milestone) in COMMANDS {
+    for (name, _, milestone) in planned() {
         let r = run(["--json", name]);
         let v = envelope(&r);
         assert_eq!(r.code, 69, "{}", r.label());
@@ -923,7 +938,7 @@ fn us004_json_stub_envelope_for_every_command() {
 // the stub's own arguments.
 #[test]
 fn us004_json_position_does_not_matter() {
-    for (name, _, _) in COMMANDS {
+    for (name, _, _) in planned() {
         let before = run(["--json", name]);
         for args in [
             vec![name, "--json"],
@@ -1028,7 +1043,7 @@ fn us004_json_help_lists_commands() {
         for (c, (name, summary, milestone)) in cmds.iter().zip(COMMANDS) {
             assert_eq!(c["name"], name);
             assert_eq!(c["summary"], summary);
-            assert_eq!(c["implemented"], false);
+            assert_eq!(c["implemented"], name == IMPLEMENTED);
             assert_eq!(c["milestone"], milestone);
         }
         assert_eq!(
@@ -1651,8 +1666,8 @@ fn wants_json(args: &[&str]) -> bool {
 fn check_invariants(args: &[&str], r: &Run) {
     let who = r.label();
     assert!(
-        matches!(r.code, 0 | 2 | 69),
-        "{who}: exit code {} (M0 only uses 0, 2, 69)\nstdout: {}\nstderr: {}",
+        matches!(r.code, 0 | 2 | 3 | 5 | 69),
+        "{who}: exit code {} (only 0, 2, 3, 5 and 69 are in use)\nstdout: {}\nstderr: {}",
         r.code,
         r.stdout,
         r.stderr
@@ -1693,9 +1708,11 @@ fn check_invariants(args: &[&str], r: &Run) {
             assert_eq!(r.stdout, "", "{who}");
             if stderr != HELP {
                 let first = stderr.lines().next().unwrap_or_default();
-                assert!(first.starts_with("error[E0"), "{who}: header {first:?}");
+                assert!(first.starts_with("error[E"), "{who}: header {first:?}");
                 assert!(
-                    stderr.lines().any(|l| l.starts_with("  = help: ")),
+                    stderr
+                        .lines()
+                        .any(|l| l.trim_start().starts_with("= help: ")),
                     "{who}: no help line:\n{stderr}"
                 );
             }

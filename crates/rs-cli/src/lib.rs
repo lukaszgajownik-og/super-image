@@ -12,17 +12,21 @@
 //! - [`cli`]: argument parsing and usage errors;
 //! - [`scan`]: reading the raw arguments around clap;
 //! - [`suggest`]: "did you mean" suggestions;
-//! - [`app`]: dispatch, output and the panic safety net.
+//! - [`app`]: dispatch, output and the panic safety net;
+//! - [`commands`]: the handlers of the implemented commands;
+//! - [`source`]: the text of a checked file, for quotes.
 
 pub mod app;
 pub mod cli;
 pub mod codes;
 pub mod color;
+pub mod commands;
 pub mod diagnostic;
 pub mod envelope;
 pub mod exit;
 pub mod registry;
 pub mod scan;
+pub mod source;
 pub mod suggest;
 
 /// Version of the tool, from `Cargo.toml`.

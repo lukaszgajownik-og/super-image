@@ -700,3 +700,528 @@ def validate(ast, assume_ids=()):
         if ids.count(i) > 1:
             out.append(("E2030", "duplicate assumption id `%s`" % i))
     return out
+
+
+# -- US-104 (tester) ---------------------------------------------------------
+# The rest of section 14.1 for the v0 constructs, written from
+# docs/dsl-spec.md (sections 6, 7, 9, 14, 15) and the US-104 brief
+# (docs/ux/US-104.md, section 5 "Bez kaskad") without reading rs-dsl. It is
+# the second, independent reading used by the differential test
+# crates/rs-dsl/tests/us104_t_diff.rs. `validate` above stays as it was, so
+# the US-101 and US-207 spec checks keep their meaning.
+#
+# Still partial: no full type checker (E2008, E2010), no arity of the
+# predeclared functions (E2009) and E2013 only for `copies`. US104_COVERED
+# lists the codes it decides for files without the US-207 constructs; the
+# differential test compares only those.
+
+US104_COVERED = frozenset("""
+E2001 E2002 E2003 E2004 E2005 E2006 E2007 E2011 E2014 E2016 E2017 E2018
+E2019 E2020 E2021 E2022 E2023 E2024 E2025 E2026 E2027 E2028 E2029 E2030
+E2031 E2032 E2033 E2034 E2038 E2039 W2101 W2102 W2103
+""".split())
+
+MAX_COMBINATIONS = 65_536
+MAX_COMPONENTS = 1_048_576
+NAME_ERRORS = ("E2002", "E2003", "E2004", "E2005")
+WHOLE_FILE_ANALYSES = ("E2017", "E2018", "W2102")
+FUNCTIONS = ("count", "top", "at", "next", "seat", "min", "max", "any", "all", "sum",
+             "neighbors", "adjacent")
+ZONE_ARG_FUNCTIONS = ("count", "top", "at")
+
+
+class _NoValue(Exception):
+    pass
+
+
+def _assumes(node, out):
+    if isinstance(node, dict):
+        for k, v in node.items():
+            if k == "assume" and isinstance(v, list):
+                out.extend(a["id"] for a in v)
+            else:
+                _assumes(v, out)
+    elif isinstance(node, list):
+        for v in node:
+            _assumes(v, out)
+    return out
+
+
+def _const(ast, e, players, fields=None):
+    """Section 6.5 with default params; raises _NoValue."""
+    params = {p["name"]: p["default"] for p in ast["params"]}
+    fields = fields or {}
+    k = e["node"]
+    if k in ("int", "bool"):
+        return e["value"]
+    if k == "paren":
+        return _const(ast, e["expr"], players, fields)
+    if k == "unary":
+        v = _const(ast, e["operand"], players, fields)
+        return (not v) if e["op"] == "not" else -v
+    if k == "name":
+        if e["name"] in fields:
+            return fields[e["name"]]
+        if e["name"] in params:
+            return _const(ast, params[e["name"]], players)
+        if e["name"] in value_types(ast):
+            return e["name"]
+        raise _NoValue()
+    if k == "binary":
+        op = e["op"]
+        a = _const(ast, e["left"], players, fields)
+        if op == "and" and a is False:
+            return False
+        if op == "or" and a is True:
+            return True
+        b = _const(ast, e["right"], players, fields)
+        if op in ("and", "or"):
+            if not isinstance(a, bool) or not isinstance(b, bool):
+                raise _NoValue()  # a type error (E2008), not a value
+            return b
+        if op in ("==", "!="):
+            if type(a) is not type(b):
+                raise _NoValue()
+        elif type(a) is not int or type(b) is not int:
+            raise _NoValue()
+        if op in ("/", "mod"):
+            if b == 0:
+                raise _NoValue()
+            return a // b if op == "/" else a % b
+        return {"+": lambda: a + b, "-": lambda: a - b, "*": lambda: a * b, "==": lambda: a == b,
+                "!=": lambda: a != b, "<": lambda: a < b, "<=": lambda: a <= b, ">": lambda: a > b,
+                ">=": lambda: a >= b}[op]()
+    if k == "in_range":
+        v = _const(ast, e["value"], players, fields)
+        return _const(ast, e["min"], players, fields) <= v <= _const(ast, e["max"], players, fields)
+    if k == "call" and e["callee"] == "count" and e["args"] == [{"node": "name", "name": "players"}]:
+        return players
+    if k == "call" and e["callee"] in ("min", "max") and len(e["args"]) == 2:
+        a, b = (_const(ast, x, players, fields) for x in e["args"])
+        return min(a, b) if e["callee"] == "min" else max(a, b)
+    raise _NoValue()
+
+
+def _int(ast, e, players, fields=None):
+    v = _const(ast, e, players, fields)
+    if type(v) is not int:
+        raise _NoValue()  # a type error (E2008), not a value
+    return v
+
+
+def _is_constant(ast, e, fields=()):
+    """Section 6.5, syntactically: no state, no locals, no actor."""
+    allowed = {p["name"] for p in ast["params"]} | set(value_types(ast)) | set(fields)
+    ok = [True]
+
+    def walk(x):
+        if isinstance(x, dict):
+            if x.get("node") == "name" and x["name"] not in allowed:
+                ok[0] = False
+            if x.get("node") == "call":
+                if x["callee"] == "count" and x["args"] == [{"node": "name", "name": "players"}]:
+                    return
+                if x["callee"] not in ("min", "max"):
+                    ok[0] = False
+            if x.get("node") == "comprehension":
+                ok[0] = False
+            for v in x.values():
+                walk(v)
+        elif isinstance(x, list):
+            for v in x:
+                walk(v)
+    walk(e)
+    return ok[0]
+
+
+def _player_counts(ast):
+    p = ast["players"]
+    if p is None or not (1 <= p["min"] <= p["max"] <= 64):
+        return []
+    return list(range(p["min"], p["max"] + 1))
+
+
+def _type_size(ast, typ, players):
+    """Number of values of a finite type, or None."""
+    if typ["node"] == "bool_type":
+        return 2
+    if typ["node"] == "int_type":
+        lo, hi = _int(ast, typ["min"], players), _int(ast, typ["max"], players)
+        return max(0, hi - lo + 1)
+    if typ["name"] == "player":
+        return players
+    vals = finite_values(ast, typ)
+    return None if vals is None else len(vals)
+
+
+class _Scope:
+    """Name resolution of sections 6.1, 6.2 and 8.4 (E2002, E2003, E2005)."""
+
+    def __init__(self, ast, out):
+        self.ast, self.out = ast, out
+        self.zones = {z["name"]: z for z in ast["zones"]}
+        self.counters = {c["name"] for c in ast["components"] if c["node"] == "counter"}
+        self.params = {p["name"] for p in ast["params"]}
+        self.values = set(value_types(ast))
+        self.types = {"player"} | {c["name"] for c in ast["components"] if c["node"] == "enum"}
+        for b in ast["board"]:
+            if b["node"] == "graph":
+                self.types |= {n["name"] for n in b["nodes"]} | {t["name"] for t in b["edges"]}
+            else:
+                self.types.add(b["cell"])
+        self.cells = {b["cell"] for b in ast["board"] if b["node"] == "grid"}
+        self.globals = {n for n, _ in global_names(ast)}
+        self.used = set()
+
+    def known(self, n, locals_):
+        # Any declared name is known: a component kind, an action or a step
+        # where a value belongs is a type error (E2008), not an unknown name.
+        return n in locals_ or n in self.globals or n in PREDECLARED or n in FUNCTIONS or n == "players"
+
+    def bind(self, name, locals_):
+        """A new local (section 6.2): it must not equal a visible local
+        (globals are E2007 in `validate`)."""
+        if name in locals_ and name not in self.globals:
+            self.out.append(("E2007", "local `%s` hides another local" % name))
+        return locals_ | {name}
+
+    def zone_ref(self, ref, locals_):
+        z = ref["zone"]
+        self.used.add(z)
+        if z not in self.zones:
+            self.out.append(("E2003", "unknown zone `%s`" % z))
+        if ref.get("key") is not None:
+            self.expr(ref["key"], locals_)
+
+    def expr(self, e, locals_):
+        if not isinstance(e, dict) or "node" not in e:
+            return
+        k = e["node"]
+        if k == "name":
+            self.used.add(e["name"])
+            if not self.known(e["name"], locals_):
+                self.out.append(("E2002", "unknown name `%s`" % e["name"]))
+            return
+        if k == "call":
+            c = e["callee"]
+            self.used.add(c)
+            if c in ZONE_ARG_FUNCTIONS and e["args"]:
+                first = e["args"][0]
+                zn = first["name"] if first["node"] == "name" else (
+                    first["callee"] if first["node"] == "call" else None)
+                if zn is not None and not self.known(zn, locals_) and zn not in FUNCTIONS \
+                        and zn not in self.cells:
+                    # An unknown zone where `count`, `top` or `at` expects one.
+                    self.used.add(zn)
+                    self.out.append(("E2003", "unknown zone `%s`" % zn))
+                    for a in (first.get("args") or []) + e["args"][1:]:
+                        self.expr(a, locals_)
+                    return
+            if not self.known(c, locals_):
+                self.out.append(("E2002", "unknown name `%s`" % c))
+            for a in e["args"]:
+                self.expr(a, locals_)
+            return
+        if k == "comprehension":
+            self.used.add(e["callee"])
+            if not self.known(e["callee"], locals_):
+                self.out.append(("E2002", "unknown name `%s`" % e["callee"]))
+            for a in e["args"]:
+                self.expr(a, locals_)
+            self.expr(e["over"], locals_)
+            inner = self.bind(e["var"], locals_)
+            self.expr(e["body"], inner)
+            if e.get("filter") is not None:
+                self.expr(e["filter"], inner)
+            return
+        for v in e.values():
+            if isinstance(v, dict):
+                self.expr(v, locals_)
+            elif isinstance(v, list):
+                for x in v:
+                    self.expr(x, locals_)
+
+    def type_(self, t):
+        if t["node"] == "named_type":
+            self.used.add(t["name"])
+            if t["name"] not in self.types:
+                self.out.append(("E2005", "unknown type `%s`" % t["name"]))
+        elif t["node"] == "int_type":
+            self.expr(t["min"], set())
+            self.expr(t["max"], set())
+
+    def stmts(self, stmts, locals_):
+        locals_ = set(locals_)
+        for st in stmts or []:
+            k = st["node"]
+            if k == "move":
+                if st["amount"] != "all":
+                    self.expr(st["amount"], locals_)
+                self.zone_ref(st["from"], locals_)
+                self.zone_ref(st["to"], locals_)
+            elif k == "deal":
+                if st["amount"] != "all":
+                    self.expr(st["amount"], locals_)
+                self.zone_ref(st["from"], locals_)
+                self.used.add(st["to"])
+                if st["to"] not in self.zones:
+                    self.out.append(("E2003", "unknown zone `%s`" % st["to"]))
+            elif k == "shuffle":
+                self.zone_ref(st["zone"], locals_)
+            elif k == "let":
+                self.expr(st["value"], locals_)
+                locals_ = self.bind(st["name"], locals_)
+            elif k == "let_roll":
+                self.expr(st["min"], locals_)
+                self.expr(st["max"], locals_)
+                locals_ = self.bind(st["name"], locals_)
+            elif k == "assign":
+                t = st["target"]
+                self.used.add(t["name"])
+                if not self.known(t["name"], locals_):
+                    self.out.append(("E2002", "unknown name `%s`" % t["name"]))
+                if t["key"] is not None:
+                    self.expr(t["key"], locals_)
+                self.expr(st["value"], locals_)
+            elif k == "if":
+                for br in st["branches"]:
+                    self.expr(br["cond"], locals_)
+                    self.stmts(br["body"], locals_)
+                if st["else"]:
+                    self.stmts(st["else"]["body"], locals_)
+            elif k == "for":
+                self.expr(st["over"], locals_)
+                self.stmts(st["body"], self.bind(st["var"], locals_))
+
+
+def validate_us104(ast):
+    """Return a list of (code, message) for the v0 checks of section 14.1."""
+    out = list(validate(ast, _assumes(ast, [])))
+    # `validate` reports E2003 for zones of moves, starts and `top`; the
+    # scope below reports them again, together with the other names.
+    out = [(c, m) for c, m in out if c != "E2003"]
+    zones = {z["name"]: z for z in ast["zones"]}
+    counters = {c["name"]: c for c in ast["components"] if c["node"] == "counter"}
+    params = {p["name"]: p for p in ast["params"]}
+    counts = _player_counts(ast)
+    if ast["players"] is not None and not counts:
+        out.append(("E2029", "invalid player count"))
+    # Names (E2002, E2003, E2005) and the uses for W2102.
+    scope = _Scope(ast, out)
+    for c in ast["components"]:
+        if c["node"] == "card":
+            for f in c["fields"]:
+                scope.type_(f["type"])
+        if c["node"] in ("token", "card"):
+            if c.get("copies") is not None:
+                scope.expr(c["copies"], {f["name"] for f in c.get("fields") or []})
+            scope.zone_ref(c["start"], set())
+        if c["node"] == "counter":
+            for x in (c["min"], c["max"], c["default"]):
+                scope.expr(x, set())
+    for b in ast["board"]:
+        if b["node"] == "grid":
+            scope.expr(b["width"], set())
+            scope.expr(b["height"], set())
+    for d in list(ast["zones"]) + list(counters.values()):
+        if d["per"] is not None:
+            scope.used.add(d["per"])
+    scope.stmts(ast["setup"], set())
+    for s in (ast["turn"] or {"steps": []})["steps"]:
+        if s.get("when") is not None:
+            scope.expr(s["when"], set())
+    for a in ast["actions"]:
+        for p in a["params"]:
+            scope.type_(p["type"])
+        locs = set()
+        for p in a["params"]:
+            locs = scope.bind(p["name"], locs)
+        for r in a["require"]:
+            scope.expr(r, locs)
+        scope.stmts(a["cost"], locs)
+        scope.stmts(a["effect"], locs)
+    for t in ast["triggers"] + ast["end"]:
+        locs = {t["per"]} if t["per"] else set()
+        if t["per"]:
+            scope.used.add(t["per"])
+        if t["node"] == "trigger":
+            if t["on"]["zone"] is not None:
+                scope.zone_ref(t["on"]["zone"], locs)
+            if t["when"] is not None:
+                scope.expr(t["when"], locs)
+            scope.stmts(t["effect"], locs)
+        else:
+            scope.expr(t["when"], locs)
+            if t["outcome"]["player"] is not None:
+                scope.expr(t["outcome"]["player"], locs)
+    if ast["scoring"]:
+        scope.stmts(ast["scoring"]["final"], set())
+        scope.used |= set(ast["scoring"]["rank_by"])
+    for i in ast["invariants"]:
+        scope.expr(i["expr"], set())
+    # E2027 for `per` keys that name a declaration that is not a type, E2005
+    # for unknown ones and for the predeclared names other than `player`
+    # (they are not declarations of the game; `validate` reports unknown keys
+    # of conditions and triggers already).
+    declared = {n for n, _ in global_names(ast)}
+    for d in list(ast["zones"]) + list(counters.values()) + list(ast["end"]) + list(ast["triggers"]):
+        k = d["per"]
+        if k is None or k in scope.types:
+            continue
+        if k in declared:
+            out.append(("E2027", "invalid `per` key `%s`" % k))
+        elif d["node"] in ("zone", "counter") or k in PREDECLARED:
+            out.append(("E2005", "invalid `per` key `%s`" % k))
+    # E2014 for params (section 7.2) and counters (7.4), with default params.
+    for p in ast["params"]:
+        t = p["type"]
+        if t["node"] != "int_type":
+            continue
+        lo, hi = _int(ast, t["min"], 1), _int(ast, t["max"], 1)
+        d = p["default"]
+        dv = d["value"] if d["node"] == "int" else (-d["operand"]["value"] if d["node"] == "unary" else None)
+        if lo > hi:
+            out.append(("E2014", "empty range of param `%s`" % p["name"]))
+        elif dv is not None and not lo <= dv <= hi:
+            out.append(("E2014", "default of param `%s` outside its range" % p["name"]))
+    for c in counters.values():
+        try:
+            lo, hi, d = (_int(ast, x, counts[0] if counts else 1) for x in (c["min"], c["max"], c["default"]))
+        except _NoValue:
+            continue
+        if lo > hi or not lo <= d <= hi:
+            out.append(("E2014", "counter `%s`: empty range or default outside it" % c["name"]))
+    # E2013 for `copies`; E2033, E2034, E2028, E2014 of action ranges and
+    # E2032 with default params, for every player count (section 14).
+    reported = set()
+
+    def once(code, what, message):
+        if (code, what) not in reported:
+            reported.add((code, what))
+            out.append((code, message))
+    for c in ast["components"]:
+        if c["node"] in ("token", "card") and c.get("copies") is not None:
+            if not _is_constant(ast, c["copies"], [f["name"] for f in c.get("fields") or []]):
+                out.append(("E2013", "`copies` of `%s` is not constant" % c["name"]))
+    for n in counts:
+        total = 0
+        for c in ast["components"]:
+            if c["node"] not in ("token", "card"):
+                continue
+            faces = [{}]
+            for f in c.get("fields") or []:
+                vals = finite_values(ast, f["type"])
+                if vals is None:
+                    faces = []
+                    break
+                faces = [dict(x, **{f["name"]: v}) for x in faces for v in vals]
+            for face in faces:
+                try:
+                    k = 1 if c.get("copies") is None else _int(ast, c["copies"], n, face)
+                except _NoValue:
+                    continue
+                if k < 0:
+                    once("E2034", c["name"], "negative `copies` for `%s`" % c["name"])
+                total += max(k, 0)
+        if total > MAX_COMPONENTS:
+            once("E2033", "", "%d components" % total)
+        for a in ast["actions"]:
+            size = 1
+            try:
+                for p in a["params"]:
+                    s = _type_size(ast, p["type"], n)
+                    if s is None:
+                        raise _NoValue()
+                    if p["type"]["node"] == "int_type" and s == 0:
+                        once("E2014", a["name"], "empty range in action `%s`" % a["name"])
+                    size *= s
+            except _NoValue:
+                continue
+            if size > MAX_COMBINATIONS:
+                once("E2028", a["name"], "action `%s` has %d combinations" % (a["name"], size))
+        for b in ast["board"]:
+            if b["node"] == "grid":
+                try:
+                    w, h = _int(ast, b["width"], n), _int(ast, b["height"], n)
+                except _NoValue:
+                    continue
+                if w < 1 or h < 1:
+                    once("E2032", b["name"], "invalid grid size")
+    # E2031 (section 7.5).
+    for b in ast["board"]:
+        if b["node"] != "graph":
+            continue
+        nodes = {v for n in b["nodes"] for v in n["values"]}
+        for t in b["edges"]:
+            for x in t["edges"]:
+                if x["a"] == x["b"] or x["a"] not in nodes or x["b"] not in nodes:
+                    out.append(("E2031", "invalid edge `%s`" % x["name"]))
+    # E2020, E2021 (cost), E2039 in every block.
+    unknown = {m.split("`")[1] for c, m in out if c == "E2002"}
+
+    def stmt_checks(where):
+        def f(st):
+            # An unknown target is E2002 (above), not E2020.
+            if st["node"] == "assign" and st["target"]["name"] not in counters \
+                    and st["target"]["name"] not in unknown:
+                out.append(("E2020", "cannot assign to `%s`" % st["target"]["name"]))
+            if where == "cost" and st["node"] not in ("move", "move_one", "assign"):
+                out.append(("E2021", "`%s` is not allowed in `cost`" % st["node"]))
+            if st["node"] == "deal" and st["from"]["zone"] == st["to"]:
+                out.append(("E2039", "deal source is an instance of its target"))
+        return f
+    for a in ast["actions"]:
+        # `cost` takes nothing compound: a nested block is itself the
+        # error, so only the top level of `cost` is checked for E2021.
+        for st in a["cost"] or []:
+            stmt_checks("cost")(st)
+        walk_statements(a["effect"], stmt_checks("effect"))
+    for name, stmts in all_statement_blocks(ast):
+        if not name.startswith("action "):
+            walk_statements(stmts, stmt_checks(name))
+    if ast["scoring"]:
+        for n in ast["scoring"]["rank_by"]:
+            c = counters.get(n)
+            if c is None or c["per"] != "player":
+                out.append(("E2025", "`rank_by` entry `%s` is not a `per player` counter" % n))
+    # E2038 (section 7.10).
+    for t in ast["triggers"]:
+        ev = t["on"]
+        if ev["event"] != "emptied" or ev["zone"] is None or ev["zone"]["zone"] not in zones:
+            continue
+        z, key = zones[ev["zone"]["zone"]], ev["zone"]["key"]
+        if (z["per"] is None) != (key is None):
+            out.append(("E2038", "`emptied` needs a fixed zone instance"))
+        elif key is not None and key != {"node": "name", "name": t["per"]} and not _is_constant(ast, key):
+            out.append(("E2038", "`emptied` needs a fixed zone instance"))
+    # W2101: one per `@assume` (section 3.5).
+    for i in _assumes(ast, []):
+        out.append(("W2101", "unresolved assumption `%s`" % i))
+    # W2102 (section 14.1, Hygiene): params, zones, enums, counters.
+    used = scope.used
+    for p in ast["params"]:
+        if p["name"] not in used:
+            out.append(("W2102", "param `%s` is never used" % p["name"]))
+    for z in ast["zones"]:
+        if z["name"] not in used:
+            out.append(("W2102", "zone `%s` is never used" % z["name"]))
+    for c in ast["components"]:
+        if c["node"] == "enum" and c["name"] not in used and not (set(c["values"]) & used):
+            out.append(("W2102", "enum `%s` is never used" % c["name"]))
+        if c["node"] == "counter" and c["name"] not in used:
+            out.append(("W2102", "counter `%s` is never used" % c["name"]))
+    # W2103: a `require` condition that is constant `false` with defaults.
+    for a in ast["actions"]:
+        for r in a["require"]:
+            if not _is_constant(ast, r):
+                continue
+            try:
+                if _const(ast, r, counts[0] if counts else 1) is False:
+                    out.append(("W2103", "condition is always false, action `%s` can never be legal" % a["name"]))
+            except _NoValue:
+                pass
+    # No cascades (brief, section 5): a name error switches off E2017,
+    # E2018 and W2102.
+    if any(c in NAME_ERRORS for c, _ in out):
+        out = [(c, m) for c, m in out if c not in WHOLE_FILE_ANALYSES]
+    return out

@@ -14,6 +14,7 @@ use clap::{Arg, ArgAction, ArgMatches, Command};
 use crate::codes;
 use crate::color::ColorChoice;
 use crate::diagnostic::Diagnostic;
+use crate::exit::ExitStatus;
 use crate::registry::{self, COMMANDS, CommandSpec};
 use crate::scan::{self, command_index, normalize, position, stub_global_flags};
 use crate::suggest;
@@ -83,13 +84,42 @@ pub enum Request {
     },
 }
 
+/// A command line that cannot run: the diagnostic and the exit status it
+/// ends with, carried together so nobody has to guess the status from the
+/// code (2 for a usage error, 70 for a bug found while parsing).
+#[derive(Debug)]
+pub struct UsageError {
+    /// Exit status of the invocation.
+    pub status: ExitStatus,
+    /// What is wrong.
+    pub diagnostic: Diagnostic,
+}
+
+impl UsageError {
+    /// A usage error, exit code 2.
+    pub fn usage(diagnostic: Diagnostic) -> Box<UsageError> {
+        Box::new(UsageError {
+            status: ExitStatus::Usage,
+            diagnostic,
+        })
+    }
+
+    /// A bug in the command definitions, exit code 70.
+    pub fn internal(diagnostic: Diagnostic) -> Box<UsageError> {
+        Box::new(UsageError {
+            status: ExitStatus::Internal,
+            diagnostic,
+        })
+    }
+}
+
 /// A parsed command line.
 #[derive(Debug)]
 pub struct Invocation {
     /// Global flags.
     pub options: GlobalOptions,
     /// The request, or the usage error that stops it.
-    pub request: Result<Request, Box<Diagnostic>>,
+    pub request: Result<Request, Box<UsageError>>,
     /// The registered command named on the command line, if any. Used for
     /// the `command` key of the JSON envelope when parsing fails.
     pub command: Option<&'static CommandSpec>,
@@ -218,8 +248,8 @@ impl TypedValueParser for ColorParser {
 
 fn subcommand(spec: &CommandSpec) -> Command {
     let cmd = Command::new(spec.name).about(spec.help_summary());
-    if spec.implemented {
-        return cmd;
+    if let Some(args) = spec.args.filter(|_| spec.implemented()) {
+        return args(cmd);
     }
     // A planned command accepts and ignores any argument, so the user sees
     // "not implemented" rather than an error about an unknown flag.
@@ -262,7 +292,7 @@ pub fn parse(args: &[OsString]) -> Invocation {
     );
     if runs && options.quiet && options.verbose {
         let diagnostic = conflict(&args, "--quiet".to_owned(), "--verbose".to_owned());
-        request = Err(Box::new(diagnostic));
+        request = Err(UsageError::usage(diagnostic));
     }
     Invocation {
         options,
@@ -309,7 +339,7 @@ fn options_from(matches: &ArgMatches) -> GlobalOptions {
 fn request_from(
     args: &[OsString],
     matches: ArgMatches,
-) -> (Option<GlobalOptions>, Result<Request, Box<Diagnostic>>) {
+) -> (Option<GlobalOptions>, Result<Request, Box<UsageError>>) {
     let options = Some(options_from(&matches));
     let Some((name, sub)) = matches.subcommand() else {
         return (
@@ -326,9 +356,9 @@ fn request_from(
     let Some(spec) = registry::find(name) else {
         let diagnostic =
             Diagnostic::internal(format!("registry has no entry for command `{name}`"));
-        return (options, Err(Box::new(diagnostic)));
+        return (options, Err(UsageError::internal(diagnostic)));
     };
-    if !spec.implemented {
+    if !spec.implemented() {
         // The catch-all argument swallowed everything after the first
         // unknown token; give the global flags among it their meaning by
         // parsing them again right after the command name.
@@ -354,7 +384,7 @@ fn request_from(
 }
 
 /// `rulesmith help [COMMAND]`.
-fn help_request(target: Option<&OsStr>) -> Result<Request, Box<Diagnostic>> {
+fn help_request(target: Option<&OsStr>) -> Result<Request, Box<UsageError>> {
     let Some(target) = target else {
         return Ok(Request::Help {
             command: None,
@@ -369,7 +399,9 @@ fn help_request(target: Option<&OsStr>) -> Result<Request, Box<Diagnostic>> {
             text: help_text(Some(name)),
         }),
         // Same error, with the same suggestion, as `rulesmith <name>`.
-        _ => Err(Box::new(unknown_command(&target.to_string_lossy()))),
+        _ => Err(UsageError::usage(unknown_command(
+            &target.to_string_lossy(),
+        ))),
     }
 }
 
@@ -383,7 +415,7 @@ pub fn help_text(command_name: Option<&str>) -> String {
     }
 }
 
-fn request_from_error(args: &[OsString], err: &clap::Error) -> Result<Request, Box<Diagnostic>> {
+fn request_from_error(args: &[OsString], err: &clap::Error) -> Result<Request, Box<UsageError>> {
     match err.kind() {
         ErrorKind::DisplayHelp => Ok(Request::Help {
             command: named_command(args),
@@ -396,7 +428,7 @@ fn request_from_error(args: &[OsString], err: &clap::Error) -> Result<Request, B
                 help: help_text(None),
             })
         }
-        _ => Err(Box::new(usage_error(err, args))),
+        _ => Err(UsageError::usage(usage_error(err, args))),
     }
 }
 
@@ -510,7 +542,12 @@ fn usage_error(err: &clap::Error, args: &[OsString]) -> Diagnostic {
             codes::INVALID_ARGUMENTS,
             format!("unexpected argument `{flag}`"),
         )
-        .with_help(format!("run `{}` to see the usage", help_command(owner))),
+        .with_help(if owner == Some("check") {
+            // US-104 brief, section 1: one file per `check`.
+            format!("check one file at a time, for example `{BIN} check games/nim/nim.rsm`")
+        } else {
+            format!("run `{}` to see the usage", help_command(owner))
+        }),
         ErrorKind::InvalidValue | ErrorKind::NoEquals | ErrorKind::TooFewValues => {
             let value = context_string(err, ContextKind::InvalidValue).unwrap_or_default();
             let valid = context_strings(err, ContextKind::ValidValue);
@@ -574,7 +611,7 @@ mod tests {
     fn error_of(args: &[&str]) -> Diagnostic {
         let inv = parse(&os(args));
         match inv.request {
-            Err(d) => *d,
+            Err(e) => e.diagnostic,
             Ok(r) => panic!("expected an error for {args:?}, got {r:?}"),
         }
     }

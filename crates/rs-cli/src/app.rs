@@ -1,23 +1,30 @@
 //! Running one invocation: parse, dispatch, print, exit code. Panics are
 //! caught and reported as `E9001` with exit code 70.
+//!
+//! The command runs and its output is rendered inside the panic safety net;
+//! the rendered text is written outside it, so a panic never leaves half a
+//! JSON document on stdout followed by a second one.
 
 use std::any::Any;
+use std::cell::RefCell;
 use std::ffi::OsString;
-use std::io::Write;
+use std::io::{Read, Write};
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::Mutex;
 
+use clap::ArgMatches;
 use serde::Serialize;
 use serde_json::value::RawValue;
 
 use crate::cli::{self, GlobalOptions, Invocation, Request};
 use crate::codes;
 use crate::color::Terminal;
-use crate::diagnostic::{self, Diagnostic, Severity};
+use crate::diagnostic::{self, Diagnostic, Listing, Severity};
 use crate::envelope::Envelope;
 use crate::exit::ExitStatus;
 use crate::registry::{COMMANDS, CommandSpec};
 use crate::scan;
+use crate::source::Source;
 
 /// Environment variable that makes a command panic on purpose, so tests can
 /// check the panic safety net (exit code 70 instead of 101). Not for users:
@@ -54,6 +61,38 @@ impl Environment {
     }
 }
 
+/// What a command handler gets besides its own arguments: the global
+/// options, the environment and stdin.
+pub struct Context<'a> {
+    /// `--json`, `--quiet`, `--verbose`, `--color`.
+    pub options: GlobalOptions,
+    /// The environment of the process.
+    pub env: &'a Environment,
+    stdin: RefCell<&'a mut dyn Read>,
+}
+
+impl<'a> Context<'a> {
+    /// A context reading stdin from `stdin`.
+    pub fn new(options: GlobalOptions, env: &'a Environment, stdin: &'a mut dyn Read) -> Self {
+        Context {
+            options,
+            env,
+            stdin: RefCell::new(stdin),
+        }
+    }
+
+    /// Reads all of stdin.
+    pub fn read_stdin(&self) -> std::io::Result<Vec<u8>> {
+        let mut bytes = Vec::new();
+        let mut stdin = self
+            .stdin
+            .try_borrow_mut()
+            .map_err(|_| std::io::Error::other("stdin is already being read"))?;
+        stdin.read_to_end(&mut bytes)?;
+        Ok(bytes)
+    }
+}
+
 /// The result of one command, before it is printed.
 #[derive(Debug, Clone)]
 pub struct Outcome {
@@ -75,6 +114,14 @@ pub struct Outcome {
     pub stderr_instead_of_diagnostics: Option<String>,
     /// Errors, warnings and notes.
     pub diagnostics: Vec<Diagnostic>,
+    /// The text of the file the diagnostics point into, for quotes.
+    pub source: Option<Source>,
+    /// The file named in the summary line.
+    pub file: Option<String>,
+    /// Text output shows at most this many diagnostics.
+    pub limit: Option<usize>,
+    /// Collecting diagnostics stopped after this many errors.
+    pub stopped_after: Option<usize>,
 }
 
 impl Outcome {
@@ -88,6 +135,10 @@ impl Outcome {
             stdout_despite_quiet: false,
             stderr_instead_of_diagnostics: None,
             diagnostics: Vec::new(),
+            source: None,
+            file: None,
+            limit: None,
+            stopped_after: None,
         }
     }
 
@@ -115,22 +166,35 @@ impl Outcome {
     }
 }
 
-/// Runs `rulesmith` with `args` (without the program name), printing to `out`
-/// and `err`. Returns the exit status. Never panics through: a panic is
-/// reported as an internal error.
+/// Runs `rulesmith` with `args` (without the program name), reading stdin
+/// from the process and printing to `out` and `err`. Returns the exit
+/// status. Never panics through: a panic is reported as an internal error.
 pub fn run(
     args: &[OsString],
     env: &Environment,
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> ExitStatus {
+    let stdin = std::io::stdin();
+    let mut stdin = stdin.lock();
+    run_io(args, env, &mut stdin, out, err)
+}
+
+/// [`run`] with stdin read from `input`.
+pub fn run_io(
+    args: &[OsString],
+    env: &Environment,
+    input: &mut dyn Read,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> ExitStatus {
     let raw = cli::prescan(args);
     let attempt = panic::catch_unwind(AssertUnwindSafe(|| {
-        let (options, outcome) = execute(args, env);
-        let written = emit(&options, &outcome, env, out, err);
-        (options, outcome.status, written)
+        let (options, outcome) = execute(args, env, &mut *input);
+        let rendered = render(&options, &outcome, env);
+        (options, outcome.status, rendered)
     }));
-    let (options, status, written) = match attempt {
+    let (options, status, rendered) = match attempt {
         Ok(done) => done,
         Err(payload) => {
             let command = cli::parse_command_name(args);
@@ -139,10 +203,11 @@ pub fn run(
                 ExitStatus::Internal,
                 panic_diagnostic(payload.as_ref(), raw.verbose),
             );
-            let written = emit(&raw, &outcome, env, out, err);
-            (raw, outcome.status, written)
+            let rendered = render_safely(&raw, &outcome, env);
+            (raw, outcome.status, rendered)
         }
     };
+    let written = write(&rendered, out, err);
     match written {
         // A closed pipe (`rulesmith ... | head`) is the reader's choice, not
         // a failure.
@@ -167,21 +232,14 @@ fn output_error(error: &std::io::Error) -> Diagnostic {
     .with_help("check that the file or pipe behind stdout can be written to")
 }
 
-fn execute(args: &[OsString], env: &Environment) -> (GlobalOptions, Outcome) {
+fn execute(args: &[OsString], env: &Environment, input: &mut dyn Read) -> (GlobalOptions, Outcome) {
     let Invocation {
         options,
         request,
         command,
     } = cli::parse(args);
     let outcome = match request {
-        Err(diagnostic) => {
-            let status = if diagnostic.code == codes::INTERNAL {
-                ExitStatus::Internal
-            } else {
-                ExitStatus::Usage
-            };
-            Outcome::error(command.map(|c| c.name), status, *diagnostic)
-        }
+        Err(error) => Outcome::error(command.map(|c| c.name), error.status, error.diagnostic),
         Ok(Request::Version) => {
             let mut outcome =
                 Outcome::new(Some("version"), ExitStatus::Ok).with_result(&VersionResult {
@@ -215,30 +273,24 @@ fn execute(args: &[OsString], env: &Environment) -> (GlobalOptions, Outcome) {
             outcome.stderr_instead_of_diagnostics = Some(help);
             outcome
         }
-        Ok(Request::Run { spec, matches: _ }) => {
+        Ok(Request::Run { spec, matches }) => {
             if env.test_panic {
                 panic!("test panic requested through {TEST_PANIC_VAR}");
             }
-            dispatch(spec)
+            let context = Context::new(options, env, input);
+            dispatch(spec, &context, &matches)
         }
     };
     (options, outcome)
 }
 
-/// Runs a registered command. Stories that implement a command add its
-/// handler here and set `implemented` in the registry.
-fn dispatch(spec: &CommandSpec) -> Outcome {
-    if !spec.implemented {
-        return not_implemented(spec);
+/// Runs a registered command through its handler, or reports that it is
+/// planned.
+fn dispatch(spec: &CommandSpec, context: &Context<'_>, matches: &ArgMatches) -> Outcome {
+    match spec.run {
+        Some(handler) => handler(context, matches),
+        None => not_implemented(spec),
     }
-    Outcome::error(
-        Some(spec.name),
-        ExitStatus::Internal,
-        Diagnostic::internal(format!(
-            "command `{}` is marked implemented but has no handler",
-            spec.name
-        )),
-    )
 }
 
 /// `E0003`, exit code 69.
@@ -282,7 +334,7 @@ impl HelpResult {
                 .map(|c| HelpCommand {
                     name: c.name,
                     summary: c.summary,
-                    implemented: c.implemented,
+                    implemented: c.implemented(),
                     milestone: c.milestone,
                 })
                 .collect(),
@@ -291,15 +343,15 @@ impl HelpResult {
     }
 }
 
-/// Prints an outcome. Returns the error of writing stdout, if any; errors
-/// writing stderr are ignored, as there is nowhere left to report them.
-fn emit(
-    options: &GlobalOptions,
-    outcome: &Outcome,
-    env: &Environment,
-    out: &mut dyn Write,
-    err: &mut dyn Write,
-) -> std::io::Result<()> {
+/// The text of one invocation, ready to write.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct Rendered {
+    stdout: String,
+    stderr: String,
+}
+
+/// Renders an outcome as the text of stdout and stderr.
+fn render(options: &GlobalOptions, outcome: &Outcome, env: &Environment) -> Rendered {
     if options.json {
         let envelope = Envelope::new(
             outcome.command.as_deref(),
@@ -307,18 +359,19 @@ fn emit(
             outcome.result.as_deref(),
             &outcome.diagnostics,
         );
-        out.write_all(envelope.to_line().as_bytes())?;
-        return out.flush();
+        return Rendered {
+            stdout: envelope.to_line(),
+            stderr: String::new(),
+        };
     }
-    let mut written = Ok(());
+    let mut rendered = Rendered::default();
     if let Some(text) = &outcome.stdout
         && (!options.quiet || outcome.stdout_despite_quiet)
     {
-        written = out.write_all(text.as_bytes());
+        rendered.stdout.push_str(text);
     }
-    written = written.and_then(|()| out.flush());
     if let Some(text) = &outcome.stderr_instead_of_diagnostics {
-        let _ = err.write_all(text.as_bytes());
+        rendered.stderr.push_str(text);
     } else {
         let shown: Vec<Diagnostic> = outcome
             .diagnostics
@@ -328,8 +381,55 @@ fn emit(
             .collect();
         if !shown.is_empty() {
             let color = options.color.enabled(env.stderr_is_terminal, &env.terminal);
-            let _ = err.write_all(diagnostic::render_all(&shown, None, color).as_bytes());
+            let listing = Listing {
+                diagnostics: &shown,
+                source: outcome.source.as_ref(),
+                file: outcome.file.as_deref(),
+                limit: outcome.limit,
+                stopped_after: outcome.stopped_after,
+            };
+            rendered
+                .stderr
+                .push_str(&diagnostic::render_listing(&listing, color));
         }
+    }
+    rendered
+}
+
+/// Renders the outcome of a caught panic; if even that panics, a fixed
+/// `E9001` text.
+fn render_safely(options: &GlobalOptions, outcome: &Outcome, env: &Environment) -> Rendered {
+    panic::catch_unwind(AssertUnwindSafe(|| render(options, outcome, env))).unwrap_or_else(|_| {
+        let text = Diagnostic::internal("panic while reporting a panic").render(false);
+        if options.json {
+            Rendered {
+                stdout: format!(
+                    "{{\"schema\":1,\"tool\":\"rulesmith\",\"version\":\"{}\",\"command\":null,\
+                     \"status\":\"internal\",\"exit_code\":70,\"result\":null,\"diagnostics\":[]}}\n",
+                    crate::VERSION
+                ),
+                stderr: String::new(),
+            }
+        } else {
+            Rendered {
+                stdout: String::new(),
+                stderr: text,
+            }
+        }
+    })
+}
+
+/// Writes the rendered text: stdout first, flushed, then stderr. Returns
+/// the error of writing stdout, if any; errors writing stderr are ignored,
+/// as there is nowhere left to report them.
+fn write(rendered: &Rendered, out: &mut dyn Write, err: &mut dyn Write) -> std::io::Result<()> {
+    let mut written = Ok(());
+    if !rendered.stdout.is_empty() {
+        written = out.write_all(rendered.stdout.as_bytes());
+    }
+    written = written.and_then(|()| out.flush());
+    if !rendered.stderr.is_empty() {
+        let _ = err.write_all(rendered.stderr.as_bytes());
     }
     let _ = err.flush();
     written
@@ -435,20 +535,41 @@ mod tests {
         assert!(out.contains("\"code\":\"E9001\""));
     }
 
-    // US-004: a command marked implemented without a handler is a bug, not a
-    // crash.
+    fn handled(context: &Context<'_>, _: &ArgMatches) -> Outcome {
+        let mut outcome = Outcome::new(Some("x"), ExitStatus::Ok);
+        outcome.stdout = Some(format!("quiet={}\n", context.options.quiet));
+        outcome
+    }
+
+    // US-104: the registry dispatches to the handler with the context; a
+    // command without a handler is planned (exit code 69).
     #[test]
-    fn us004_implemented_without_handler() {
+    fn us104_dispatch_through_the_handler() {
+        let env = Environment::default();
+        let mut stdin: &[u8] = b"";
+        let options = GlobalOptions {
+            quiet: true,
+            ..GlobalOptions::default()
+        };
+        let context = Context::new(options, &env, &mut stdin);
         let spec = CommandSpec {
-            implemented: true,
+            run: Some(handled),
             ..COMMANDS[0]
         };
-        let outcome = dispatch(&spec);
-        assert_eq!(outcome.status, ExitStatus::Internal);
-        assert_eq!(
-            outcome.diagnostics.first().map(|d| d.code),
-            Some(codes::INTERNAL)
-        );
+        let outcome = dispatch(&spec, &context, &ArgMatches::default());
+        assert_eq!(outcome.stdout.as_deref(), Some("quiet=true\n"));
+        let outcome = dispatch(&COMMANDS[0], &context, &ArgMatches::default());
+        assert_eq!(outcome.status, ExitStatus::NotImplemented);
+    }
+
+    // US-104: the context reads stdin once.
+    #[test]
+    fn us104_context_reads_stdin() {
+        let env = Environment::default();
+        let mut stdin: &[u8] = b"dsl 0\n";
+        let context = Context::new(GlobalOptions::default(), &env, &mut stdin);
+        assert_eq!(context.read_stdin().ok(), Some(b"dsl 0\n".to_vec()));
+        assert_eq!(context.read_stdin().ok(), Some(Vec::new()));
     }
 
     // US-004: quiet hides warnings and notes, never errors.
@@ -464,18 +585,25 @@ mod tests {
             quiet: true,
             ..GlobalOptions::default()
         };
+        let rendered = render(&options, &outcome, &Environment::default());
+        assert!(rendered.stderr.contains("error[E0003]"));
+        assert!(!rendered.stderr.contains("a warning"));
         let (mut out, mut err) = (Vec::new(), Vec::new());
-        let written = emit(
-            &options,
-            &outcome,
-            &Environment::default(),
-            &mut out,
-            &mut err,
-        );
-        assert!(written.is_ok());
-        let err = String::from_utf8_lossy(&err);
-        assert!(err.contains("error[E0003]"));
-        assert!(!err.contains("a warning"));
+        assert!(write(&rendered, &mut out, &mut err).is_ok());
+        assert_eq!(String::from_utf8_lossy(&err), rendered.stderr);
+    }
+
+    // US-104: a panic while rendering still gives one JSON document.
+    #[test]
+    fn us104_render_safely_gives_one_document() {
+        let options = GlobalOptions {
+            json: true,
+            ..GlobalOptions::default()
+        };
+        let outcome = Outcome::error(None, ExitStatus::Internal, Diagnostic::internal("x"));
+        let rendered = render_safely(&options, &outcome, &Environment::default());
+        assert_eq!(rendered.stdout.lines().count(), 1);
+        assert!(rendered.stderr.is_empty());
     }
 }
 
